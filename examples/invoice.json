@@ -1,0 +1,40 @@
+{
+  "_about": "An example with invented data. Every name, address, VAT id and IBAN here is made up or a published test value; the IBAN is the common example DE89 3704 0044 0532 0130 00.",
+  "typeCode": "380",
+  "number": "RE-2026-0001",
+  "issueDate": "2026-12-15",
+  "deliveryDate": "2026-12-14",
+  "dueDate": "2026-12-29",
+  "buyerReference": "BESTELLUNG-4711",
+  "seller": {
+    "name": "Beispiel Software GmbH",
+    "street": "Musterstraße 1",
+    "postcode": "10115",
+    "city": "Berlin",
+    "country": "DE",
+    "vatId": "DE123456789",
+    "contactName": "Erika Mustermann",
+    "phone": "+49 30 1234567",
+    "email": "rechnung@example.com",
+    "electronicAddress": "rechnung@example.com"
+  },
+  "buyer": {
+    "name": "Muster Handel GmbH",
+    "street": "Hauptstraße 2",
+    "postcode": "80331",
+    "city": "München",
+    "country": "DE",
+    "electronicAddress": "eingang@example.org"
+  },
+  "notes": ["Beispielrechnung mit erfundenen Daten."],
+  "lines": [
+    { "name": "Softwareentwicklung", "description": "Anbindung des Webshops an die Buchhaltung, Dezember 2026", "quantity": "12", "unitCode": "HUR", "netPrice": "95.00", "vatRate": "19" },
+    { "name": "Handbuch, gedruckt", "quantity": "1", "netPrice": "39.90", "vatRate": "7" }
+  ],
+  "printed": { "net": "1179.90", "vat": "219.39", "gross": "1399.29" },
+  "payment": {
+    "iban": "DE89 3704 0044 0532 0130 00",
+    "accountName": "Beispiel Software GmbH",
+    "terms": "Zahlbar innerhalb von 14 Tagen ohne Abzug."
+  }
+}

@@ -5,8 +5,12 @@
 //   node write-xrechnung.mjs <fields.json> <out.xml>
 //
 // Before it writes, it refuses (exit 2 or 3, nothing written) when
+//   the file is not JSON (a byte order mark at the start is allowed),
+//   a field it prints is missing, empty or null, or a field name is one it does not know,
+//   a text holds a control character, a country is not a two letter code,
+//   the type is not 380 (an invoice) or a line has a VAT rate of 0,
 //   a value still reads [FILL ...],
-//   a date is not YYYY-MM-DD,
+//   a date is not YYYY-MM-DD or names a day that does not exist,
 //   the IBAN check digits fail,
 //   the totals it computes in cents differ from the totals printed in the field file.
 // Scope: standard rated VAT only (category S), one or more lines, one or more rates,
@@ -15,8 +19,69 @@ import fs from "node:fs"
 
 const [file, out] = process.argv.slice(2)
 if (!file || !out) { console.error("usage: node write-xrechnung.mjs <fields.json> <out.xml>"); process.exit(2) }
-const f = JSON.parse(fs.readFileSync(file, "utf8"))
 const refuse = (code, msg) => { console.error(`REFUSED: ${msg}`); process.exit(code) }
+let f
+try { f = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, "")) } // Windows editors often save a byte order mark
+catch (e) { refuse(2, `${file} is not JSON: ${e.message}`) }
+
+// 0. every field it prints is there, and every field name is one it knows
+const KNOWN = {
+  invoice: ["typeCode", "number", "issueDate", "deliveryDate", "dueDate", "buyerReference", "seller", "buyer", "notes", "lines", "printed", "payment"],
+  seller: ["name", "tradingName", "street", "postcode", "city", "country", "vatId", "contactName", "phone", "email", "electronicAddress"],
+  buyer: ["name", "street", "postcode", "city", "country", "electronicAddress"],
+  line: ["name", "description", "quantity", "unitCode", "netPrice", "vatRate"],
+  printed: ["net", "vat", "gross"],
+  payment: ["iban", "accountName", "terms", "reference"],
+}
+const REQUIRED = {
+  invoice: ["number", "issueDate", "deliveryDate", "dueDate", "buyerReference"],
+  seller: ["name", "street", "postcode", "city", "country", "vatId", "contactName", "phone", "email", "electronicAddress"],
+  buyer: ["name", "street", "postcode", "city", "country", "electronicAddress"],
+  line: ["name", "quantity", "netPrice", "vatRate"],
+  printed: ["net", "vat", "gross"],
+  payment: ["iban", "terms"],
+}
+const PARTS = ["seller", "buyer", "printed", "payment"]
+const problems = []
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
+const blank = (v) => v === undefined || v === null || (typeof v === "string" && !v.trim())
+const lev = (a, b) => {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
+  for (let j = 1; j <= b.length; j++) d[0][j] = j
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+  return d[a.length][b.length]
+}
+const near = (k, list) => list.find((n) => n.toLowerCase() === k.toLowerCase()) || list.find((n) => lev(n.toLowerCase(), k.toLowerCase()) <= 2)
+const check = (o, kind, at) => {
+  const name = (k) => (at ? `${at}.${k}` : k)
+  if (!isObj(o)) return problems.push(`${at || "the file"} must be an object`)
+  for (const k of Object.keys(o)) {
+    if (k.startsWith("_")) continue // a comment field, never printed
+    if (!KNOWN[kind].includes(k)) { const n = near(k, KNOWN[kind]); problems.push(`unknown field ${name(k)}${n ? ` (did you mean ${n}?)` : ""}`); continue }
+    const v = o[k]
+    if (kind === "invoice" && (PARTS.includes(k) || k === "lines" || k === "notes")) continue
+    if (!blank(v) && typeof v !== "string" && typeof v !== "number") problems.push(`${name(k)} must be a text or a number`)
+  }
+  for (const k of REQUIRED[kind]) if (blank(o[k])) problems.push(`missing ${name(k)}`)
+}
+check(f, "invoice", "")
+if (isObj(f)) {
+  for (const p of PARTS) if (blank(f[p])) problems.push(`missing ${p}`); else check(f[p], p, p)
+  if (!Array.isArray(f.lines) || !f.lines.length) problems.push("lines must be a list with at least one line")
+  else f.lines.forEach((l, i) => check(l, "line", `lines[${i}]`))
+  if (f.notes !== undefined && (!Array.isArray(f.notes) || f.notes.some((n) => typeof n !== "string" || !n.trim()))) problems.push("notes must be a list of texts")
+  if (f.typeCode !== undefined && String(f.typeCode) !== "380") problems.push(`typeCode ${f.typeCode}: this writer writes invoices (380) only, no credit notes or other types`)
+  for (const p of ["seller", "buyer"]) if (isObj(f[p]) && !blank(f[p].country) && !/^[A-Z]{2}$/.test(String(f[p].country))) problems.push(`${p}.country must be a two letter code such as DE: ${f[p].country}`)
+  ;(function walk(o, pre) {
+    for (const [k, v] of Object.entries(o)) {
+      const key = Array.isArray(o) ? `${pre}[${k}]` : pre ? `${pre}.${k}` : k
+      if (k.startsWith("_")) continue
+      if (typeof v === "string") { const m = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/.exec(v); if (m) problems.push(`${key} holds a control character (U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")})`) }
+      else if (v && typeof v === "object") walk(v, key)
+    }
+  })(f, "")
+}
+if (problems.length) refuse(2, `${problems.length} problem(s): ${problems.join("; ")}`)
 
 // 1. nothing may still be open
 const open = []
@@ -41,6 +106,7 @@ const lines = f.lines.map((l, i) => {
   const price = cents(l.netPrice)
   const qty = tenK(l.quantity, "quantity")
   const rate = tenK(l.vatRate, "VAT rate") // 19 -> 190000
+  if (rate === 0) refuse(2, `lines[${i}].vatRate is 0: this writer writes standard rated VAT (category S) only`)
   return { ...l, id: i + 1, price, qty, rate, net: half(price * qty, 10000) }
 })
 const groups = [...new Set(lines.map((l) => l.rate))].sort((a, b) => b - a).map((rate) => {
@@ -55,7 +121,12 @@ const diff = ["net", "vat", "gross"].filter((k) => ({ net, vat, gross })[k] !== 
 if (diff.length) refuse(3, `computed ${eur(net)} / ${eur(vat)} / ${eur(gross)} differs from printed ${f.printed.net} / ${f.printed.vat} / ${f.printed.gross} in ${diff.join(", ")}`)
 
 // 3. dates
-for (const d of ["issueDate", "deliveryDate", "dueDate"]) if (!/^\d{4}-\d{2}-\d{2}$/.test(f[d] || "")) refuse(2, `${d} is not YYYY-MM-DD: ${f[d]}`)
+for (const d of ["issueDate", "deliveryDate", "dueDate"]) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f[d]))
+  if (!m) refuse(2, `${d} is not YYYY-MM-DD: ${f[d]}`)
+  const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  if (t.getUTCFullYear() !== +m[1] || t.getUTCMonth() !== +m[2] - 1 || t.getUTCDate() !== +m[3]) refuse(2, `${d} names a day that does not exist: ${f[d]}`)
+}
 const ymd = (d) => d.replaceAll("-", "")
 
 // 4. IBAN check digits (ISO 13616, mod 97), so a mistyped account never reaches a file
@@ -63,7 +134,8 @@ const iban = String(f.payment.iban).replace(/\s+/g, "").toUpperCase()
 const ibanNum = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55))
 if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban) || BigInt(ibanNum) % 97n !== 1n) refuse(2, `IBAN check digits fail: ${iban}`)
 
-const x = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+// a last guard: a value about to be printed that is missing stops the run, so the word undefined never reaches a file
+const x = (s) => (s === undefined || s === null ? refuse(2, "a value the writer prints is missing; nothing written") : String(s)).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 const pct = (r) => String(r / 10000)
 const S = f.seller, B = f.buyer
 const lineXml = (l) => `    <ram:IncludedSupplyChainTradeLineItem>

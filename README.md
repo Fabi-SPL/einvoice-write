@@ -77,7 +77,7 @@ The second file is there to show the validator is really reading the totals.
 
 ## The field file
 
-- `typeCode`: 380 (commercial invoice) unless you set another code.
+- `typeCode`: 380 (an invoice). Leave it out or write 380; any other type is refused.
 - `number`, `issueDate`, `deliveryDate`, `dueDate`.
 - `buyerReference`: the order number or Leitweg-ID the buyer gave you (BT-10).
 - `seller`: name, address, VAT id, a contact person with phone and email, and the electronic address (BT-34).

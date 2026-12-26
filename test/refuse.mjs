@@ -54,6 +54,9 @@ const cases = [
   { name: "the unit h", change: (f) => { f.lines[0].unitCode = "h" }, code: 2, reason: /unitCode h is not on the unit code list \(did you mean HUR\?\)$/ },
   { name: "the unit Stk", change: (f) => { f.lines[1].unitCode = "Stk" }, code: 2, reason: /lines\[1\]\.unitCode Stk is not on the unit code list \(did you mean C62 or H87\?\)$/ },
   { name: "the unit STK, a real code with another meaning", change: (f) => { f.lines[1].unitCode = "STK" }, code: 2, reason: /unitCode STK is the code for a cigarette stick; a piece is C62 or H87$/ },
+  { name: "the unit of the hours an empty text", change: (f) => { f.lines[0].unitCode = "" }, code: 2, reason: /1 problem\(s\): lines\[0\]\.unitCode is empty: write HUR for hours, or leave the field out for a piece \(C62\)$/ },
+  { name: "the unit of the hours null, as an export writes an empty cell", change: (f) => { f.lines[0].unitCode = null }, code: 2, reason: /1 problem\(s\): lines\[0\]\.unitCode is empty: write HUR for hours, or leave the field out for a piece \(C62\)$/ },
+  { name: "the unit left out, which means a piece", change: (f) => { delete f.lines[0].unitCode }, code: 0, reason: /^WROTE /, holds: ['<ram:BilledQuantity unitCode="C62">12</ram:BilledQuantity>'] },
   { name: "an open [FILL ...] VAT id", change: (f) => { f.seller.vatId = "[FILL VAT id]" }, code: 2, reason: /still open: seller\.vatId$/ },
 ]
 

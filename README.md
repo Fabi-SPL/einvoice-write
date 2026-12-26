@@ -29,12 +29,12 @@ It writes nothing and exits with a reason when:
 - a field it prints is missing, empty or null, or a field name is one it does not know; a misspelled name is reported with the name it most likely meant;
 - a text holds a control character;
 - a country is not on the official code list, such as UK, whose code is GB;
-- a unit is not on the official code list, such as Stk or Std. STK in capitals is on the list and means a cigarette stick, so it is refused too: a piece is C62 or H87;
+- a unit is not on the official code list, such as Stk or Std. STK in capitals is on the list and means a cigarette stick, so it is refused too: a piece is C62 or H87. An empty unit is refused as well. Leave the field out only for a piece;
 - the seller has neither a VAT id nor a Steuernummer, a German VAT id is not DE and nine digits, or a German Steuernummer is not 10, 11 or 13 digits;
 - the seller has only a Steuernummer and gives no register number or supplier number with it (why: [the field file](#the-field-file));
 - the type is not 380 (an invoice), or a line has a VAT rate of 0;
 - a value still reads `[FILL ...]`, so a half filled template never becomes a file;
-- the totals it computes (each line, the VAT per rate, the invoice) differ from the totals printed in the field file; money is counted in whole cents, never in floating point;
+- the net, VAT or gross total it computes differs from the one printed in the field file; money is counted in whole cents, never in floating point. A wrong VAT rate that leaves all three totals the same is not noticed;
 - a date is not written as YYYY-MM-DD, or names a day that does not exist, such as 31 February;
 - the IBAN check digits fail.
 
@@ -81,8 +81,11 @@ ok   the unit Std: exit 2, file not written, said: REFUSED: 1 problem(s): lines[
 ok   the unit h: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode h is not on the unit code list (did you mean HUR?)
 ok   the unit Stk: exit 2, file not written, said: REFUSED: 1 problem(s): lines[1].unitCode Stk is not on the unit code list (did you mean C62 or H87?)
 ok   the unit STK, a real code with another meaning: exit 2, file not written, said: REFUSED: 1 problem(s): lines[1].unitCode STK is the code for a cigarette stick; a piece is C62 or H87
+ok   the unit of the hours an empty text: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode is empty: write HUR for hours, or leave the field out for a piece (C62)
+ok   the unit of the hours null, as an export writes an empty cell: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode is empty: write HUR for hours, or leave the field out for a piece (C62)
+ok   the unit left out, which means a piece: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
 ok   an open [FILL ...] VAT id: exit 2, file not written, said: REFUSED: 1 field(s) still open: seller.vatId
-all 39 cases behaved as expected
+all 42 cases behaved as expected
 ```
 
 ## What the official validator says
@@ -110,7 +113,7 @@ On 22 December 2026 the same validator accepted, also without a message, an invo
 - `seller`: name, address, a contact person with phone and email, the electronic address (BT-34), and the VAT id as `vatId`, the Steuernummer as `taxNumber`, or both. German law asks for one of the two ([§ 14 Abs. 4 Nr. 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__14.html)). The Steuernummer is the one your tax office gave your business, not your personal Steuer-ID.
 - With a `taxNumber` and no `vatId`, the invoice standard, not the law, also wants a number that tells the buyer who you are (rule BR-CO-26). Give `registerNumber`, such as HRB 12345. If you are in no register, give `supplierNumber`: the number your buyer keeps you under as a supplier. The buyer usually assigns it, so ask them.
 - `buyer`: name, address and electronic address (BT-49).
-- `lines`: name, optional description, quantity, `unitCode` (C62 for a piece by default, HUR for hours, [every code with its name](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNECERec20/)), `netPrice`, `vatRate`.
+- `lines`: name, optional description, quantity, `unitCode` (HUR for hours; leave the field out for a piece, C62; [every code with its name](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNECERec20/)), `netPrice`, `vatRate`.
 - `printed`: net, VAT and gross as you expect them. The script checks its own sums against these.
 - `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text.
 - `notes`: optional free text lines.
@@ -136,7 +139,7 @@ The offer is new. Write to hello@keled.de with the system your invoices come fro
 
 ## Kurz auf Deutsch
 
-einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, die Summen nicht zu den gedruckten passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
+einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, Netto, Umsatzsteuer oder Brutto nicht zu den gedruckten Summen passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Ein falscher Steuersatz, bei dem alle drei Summen gleich bleiben, fällt nicht auf. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
 
 Wenn Sie keine USt-IdNr. haben, tragen Sie die Steuernummer Ihres Betriebs als `taxNumber` ein, nicht Ihre persönliche Steuer-ID. § 14 UStG verlangt nur eine von beiden, Steuernummer oder USt-IdNr. Ohne USt-IdNr. verlangt die Norm zusätzlich eine Registernummer (`registerNumber`) oder, wenn Sie in keinem Register stehen, die Lieferantennummer, unter der Ihr Kunde Sie führt (`supplierNumber`). Diese Nummer vergibt in der Regel der Kunde.
 

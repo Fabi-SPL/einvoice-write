@@ -97,7 +97,9 @@ if (isObj(f)) {
   const units = new Set(unitCodes().split(/\s+/))
   const MEANT = new Map(Object.entries({ stk: "C62 or H87", stck: "C62 or H87", st: "C62 or H87", stück: "C62 or H87", std: "HUR", h: "HUR", stunde: "HUR", stunden: "HUR", tag: "DAY", tage: "DAY", monat: "MON", kg: "KGM", t: "TNE", m: "MTR", km: "KMT", l: "LTR", qm: "MTK", pauschal: "LS" }))
   if (Array.isArray(f.lines)) f.lines.forEach((l, i) => {
-    if (!isObj(l) || !l.unitCode || String(l.unitCode).includes("[FILL")) return // none given: a piece, C62
+    if (!isObj(l) || !("unitCode" in l)) return // left out: a piece, C62
+    if (blank(l.unitCode)) return problems.push(`lines[${i}].unitCode is empty: write HUR for hours, or leave the field out for a piece (C62)`)
+    if (String(l.unitCode).includes("[FILL")) return // named as open further down
     const u = String(l.unitCode), meant = MEANT.get(u.toLowerCase().replace(/\.$/, "")) || (units.has(u.toUpperCase()) ? u.toUpperCase() : "")
     if (u === "STK") problems.push(`lines[${i}].unitCode STK is the code for a cigarette stick; a piece is C62 or H87`)
     else if (!units.has(u)) problems.push(`lines[${i}].unitCode ${u} is not on the unit code list${meant ? ` (did you mean ${meant}?)` : ""}`)

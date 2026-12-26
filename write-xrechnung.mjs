@@ -11,6 +11,7 @@
 //   the seller has neither a VAT id nor a Steuernummer, or one of them is not in its form,
 //   the seller has a Steuernummer only and no register number or supplier number,
 //   the type is not 380 (an invoice) or a line has a VAT rate of 0,
+//   a line of the payment terms starts with # and is not a discount code in its exact form,
 //   a value still reads [FILL ...],
 //   a date is not YYYY-MM-DD or names a day that does not exist,
 //   the IBAN check digits fail,
@@ -93,6 +94,15 @@ if (isObj(f)) {
     }
     if (given(taxNumber) && country === "DE" && !/^(\d{10}|\d{11}|\d{13})$/.test(String(taxNumber).replace(/[/ ]/g, ""))) problems.push(`seller.taxNumber: a German Steuernummer is 10, 11 or 13 digits, with slashes or spaces between them, such as 12/345/67890: ${taxNumber}`)
     if (blank(vatId) && !blank(taxNumber) && blank(registerNumber) && blank(supplierNumber)) problems.push("seller.taxNumber without a VAT id also needs seller.registerNumber or, if you are in no register, seller.supplierNumber: the number the buyer keeps you under as a supplier (rule BR-CO-26)")
+  }
+  // rule BR-DE-18: a line of the payment terms that starts with # is read as a discount code and has to be exactly one, and a
+  // line break follows the last code. Blank means space, tab and line break there, not the fixed space a word processor writes.
+  if (isObj(f.payment) && given(f.payment.terms)) {
+    const terms = String(f.payment.terms).replace(/\r\n?/g, "\n") // an XML reader sees every line break as \n
+    const codes = terms.split("\n").map((l) => l.replace(/[ \t]+/g, " ").replace(/^ | $/g, "")).filter((l) => l.startsWith("#"))
+    const wrong = codes.find((l) => !/^#SKONTO#TAGE=\d+#PROZENT=\d+\.\d{2}(#BASISBETRAG=-?\d+\.\d{2})?#$/.test(l))
+    if (wrong !== undefined) problems.push(`payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: ${wrong.replace(/[^\S ]|\u200B/g, (c) => `(hidden U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")})`)}`)
+    else if (codes.length && !/^[ \t]*\n/.test(terms.split(/#[^\n]+#/).pop())) problems.push("payment.terms: a discount code needs a line break right after it (\\n in the field file), and no text between two # signs further down")
   }
   const units = new Set(unitCodes().split(/\s+/))
   const MEANT = new Map(Object.entries({ stk: "C62 or H87", stck: "C62 or H87", st: "C62 or H87", stück: "C62 or H87", std: "HUR", h: "HUR", stunde: "HUR", stunden: "HUR", tag: "DAY", tage: "DAY", monat: "MON", kg: "KGM", t: "TNE", m: "MTR", km: "KMT", l: "LTR", qm: "MTK", pauschal: "LS" }))

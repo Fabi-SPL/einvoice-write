@@ -57,6 +57,12 @@ const cases = [
   { name: "the unit of the hours an empty text", change: (f) => { f.lines[0].unitCode = "" }, code: 2, reason: /1 problem\(s\): lines\[0\]\.unitCode is empty: write HUR for hours, or leave the field out for a piece \(C62\)$/ },
   { name: "the unit of the hours null, as an export writes an empty cell", change: (f) => { f.lines[0].unitCode = null }, code: 2, reason: /1 problem\(s\): lines\[0\]\.unitCode is empty: write HUR for hours, or leave the field out for a piece \(C62\)$/ },
   { name: "the unit left out, which means a piece", change: (f) => { delete f.lines[0].unitCode }, code: 0, reason: /^WROTE /, holds: ['<ram:BilledQuantity unitCode="C62">12</ram:BilledQuantity>'] },
+  { name: "a discount code with its line break", change: (f) => { f.payment.terms = "#SKONTO#TAGE=7#PROZENT=2.00#\nDanach 14 Tage netto." }, code: 0, reason: /^WROTE /, holds: ["<ram:Description>#SKONTO#TAGE=7#PROZENT=2.00#\nDanach 14 Tage netto.</ram:Description>"] },
+  { name: "a discount code without a line break after it", change: (f) => { f.payment.terms = "#SKONTO#TAGE=7#PROZENT=2.00#" }, code: 2, reason: /1 problem\(s\): payment\.terms: a discount code needs a line break right after it/ },
+  { name: "a discount code with a German comma", change: (f) => { f.payment.terms = "#SKONTO#TAGE=7#PROZENT=2,00#\n" }, code: 2, reason: /1 problem\(s\): payment\.terms: a line that starts with # must be a discount code.*: #SKONTO#TAGE=7#PROZENT=2,00#$/ },
+  { name: "a discount code with a fixed space after it, as a word processor writes", change: (f) => { f.payment.terms = "#SKONTO#TAGE=7#PROZENT=2.00#\u00A0\n" }, code: 2, reason: /1 problem\(s\): payment\.terms: a line that starts with # must be a discount code.*2\.00#\(hidden U\+00A0\)$/ },
+  { name: "payment terms with a second line that starts with an order number", change: (f) => { f.payment.terms = "14 Tage netto.\n#4711 bitte angeben" }, code: 2, reason: /1 problem\(s\): payment\.terms: a line that starts with # must be a discount code.*: #4711 bitte angeben$/ },
+  { name: "an order number with # inside a line of the payment terms", change: (f) => { f.payment.terms = "Bitte #4711 angeben. 14 Tage netto." }, code: 0, reason: /^WROTE /, holds: ["<ram:Description>Bitte #4711 angeben. 14 Tage netto.</ram:Description>"] },
   { name: "an open [FILL ...] VAT id", change: (f) => { f.seller.vatId = "[FILL VAT id]" }, code: 2, reason: /still open: seller\.vatId$/ },
 ]
 

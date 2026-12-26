@@ -33,6 +33,7 @@ It writes nothing and exits with a reason when:
 - the seller has neither a VAT id nor a Steuernummer, a German VAT id is not DE and nine digits, or a German Steuernummer is not 10, 11 or 13 digits;
 - the seller has only a Steuernummer and gives no register number or supplier number with it (why: [the field file](#the-field-file));
 - the type is not 380 (an invoice), or a line has a VAT rate of 0;
+- a line of the payment terms starts with `#` and is not a discount code in its exact form (see `payment` in [the field file](#the-field-file)); the validator rejects such a file (rule BR-DE-18);
 - a value still reads `[FILL ...]`, so a half filled template never becomes a file;
 - the net, VAT or gross total it computes differs from the one printed in the field file; money is counted in whole cents, never in floating point. A wrong VAT rate that leaves all three totals the same is not noticed;
 - a date is not written as YYYY-MM-DD, or names a day that does not exist, such as 31 February;
@@ -84,8 +85,14 @@ ok   the unit STK, a real code with another meaning: exit 2, file not written, s
 ok   the unit of the hours an empty text: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode is empty: write HUR for hours, or leave the field out for a piece (C62)
 ok   the unit of the hours null, as an export writes an empty cell: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode is empty: write HUR for hours, or leave the field out for a piece (C62)
 ok   the unit left out, which means a piece: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a discount code with its line break: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a discount code without a line break after it: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a discount code needs a line break right after it (\n in the field file), and no text between two # signs further down
+ok   a discount code with a German comma: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #SKONTO#TAGE=7#PROZENT=2,00#
+ok   a discount code with a fixed space after it, as a word processor writes: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #SKONTO#TAGE=7#PROZENT=2.00#(hidden U+00A0)
+ok   payment terms with a second line that starts with an order number: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #4711 bitte angeben
+ok   an order number with # inside a line of the payment terms: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
 ok   an open [FILL ...] VAT id: exit 2, file not written, said: REFUSED: 1 field(s) still open: seller.vatId
-all 42 cases behaved as expected
+all 48 cases behaved as expected
 ```
 
 ## What the official validator says
@@ -115,7 +122,7 @@ On 22 December 2026 the same validator accepted, also without a message, an invo
 - `buyer`: name, address and electronic address (BT-49).
 - `lines`: name, optional description, quantity, `unitCode` (HUR for hours; leave the field out for a piece, C62; [every code with its name](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNECERec20/)), `netPrice`, `vatRate`.
 - `printed`: net, VAT and gross as you expect them. The script checks its own sums against these.
-- `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text.
+- `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text. A discount for early payment can stand there in words, or as the code the standard reads: `"#SKONTO#TAGE=7#PROZENT=2.00#\n"` for 2 percent within 7 days, with a point, two decimals and the line break. Any other line must not start with `#`.
 - `notes`: optional free text lines.
 
 Fields whose name starts with an underscore are comments and are never printed.
@@ -124,6 +131,7 @@ Fields whose name starts with an underscore are comments and are never printed.
 
 - Only standard rated VAT (category S). No reverse charge, no exempt or zero rated lines, no small business notice.
 - No allowances or charges, no credit notes, no prepayment set off.
+- Net prices have at most two decimals, and neither a price nor a quantity can be negative.
 - No ZUGFeRD PDF: it writes the XML only, and it does not send the invoice.
 - Payment by SEPA credit transfer only.
 - It checks the form of a VAT id and of a Steuernummer. It does not look up whether the number exists or belongs to the seller.
@@ -139,7 +147,7 @@ The offer is new. Write to hello@keled.de with the system your invoices come fro
 
 ## Kurz auf Deutsch
 
-einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, Netto, Umsatzsteuer oder Brutto nicht zu den gedruckten Summen passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Ein falscher Steuersatz, bei dem alle drei Summen gleich bleiben, fällt nicht auf. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
+einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, eine Zeile der Zahlungsbedingungen mit # beginnt und kein genauer Skonto-Code ist, Netto, Umsatzsteuer oder Brutto nicht zu den gedruckten Summen passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Ein falscher Steuersatz, bei dem alle drei Summen gleich bleiben, fällt nicht auf. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
 
 Wenn Sie keine USt-IdNr. haben, tragen Sie die Steuernummer Ihres Betriebs als `taxNumber` ein, nicht Ihre persönliche Steuer-ID. § 14 UStG verlangt nur eine von beiden, Steuernummer oder USt-IdNr. Ohne USt-IdNr. verlangt die Norm zusätzlich eine Registernummer (`registerNumber`) oder, wenn Sie in keinem Register stehen, die Lieferantennummer, unter der Ihr Kunde Sie führt (`supplierNumber`). Diese Nummer vergibt in der Regel der Kunde.
 

@@ -91,8 +91,10 @@ ok   a discount code with a German comma: exit 2, file not written, said: REFUSE
 ok   a discount code with a fixed space after it, as a word processor writes: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #SKONTO#TAGE=7#PROZENT=2.00#(hidden U+00A0)
 ok   payment terms with a second line that starts with an order number: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #4711 bitte angeben
 ok   an order number with # inside a line of the payment terms: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   optional fields that hold only a space or a line break are left out: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a payment reference that is only a space becomes the invoice number: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
 ok   an open [FILL ...] VAT id: exit 2, file not written, said: REFUSED: 1 field(s) still open: seller.vatId
-all 48 cases behaved as expected
+all 50 cases behaved as expected
 ```
 
 ## What the official validator says
@@ -124,6 +126,8 @@ On 22 December 2026 the same validator accepted, also without a message, an invo
 - `printed`: net, VAT and gross as you expect them. The script checks its own sums against these.
 - `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text. A discount for early payment can stand there in words, or as the code the standard reads: `"#SKONTO#TAGE=7#PROZENT=2.00#\n"` for 2 percent within 7 days, with a point, two decimals and the line break. Any other line must not start with `#`.
 - `notes`: optional free text lines.
+
+`tradingName`, `description` and `accountName` are left out of the file when they are empty or hold only spaces. Without a `reference`, the invoice number stands in its place.
 
 Fields whose name starts with an underscore are comments and are never printed.
 

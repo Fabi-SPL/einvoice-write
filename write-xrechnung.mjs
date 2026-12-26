@@ -180,11 +180,11 @@ if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban) || BigInt(ibanNum) % 97n !== 1n
 const x = (s) => (s === undefined || s === null ? refuse(2, "a value the writer prints is missing; nothing written") : String(s)).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 const pct = (r) => String(r / 10000)
 const S = f.seller, B = f.buyer
-const legal = (blank(S.registerNumber) ? "" : `<ram:ID>${x(S.registerNumber)}</ram:ID>`) + (S.tradingName ? `<ram:TradingBusinessName>${x(S.tradingName)}</ram:TradingBusinessName>` : "")
+const legal = (blank(S.registerNumber) ? "" : `<ram:ID>${x(S.registerNumber)}</ram:ID>`) + (blank(S.tradingName) ? "" : `<ram:TradingBusinessName>${x(S.tradingName)}</ram:TradingBusinessName>`)
 const taxIds = [["VA", S.vatId], ["FC", S.taxNumber]].filter(([, v]) => !blank(v)) // VA is the VAT id, FC the Steuernummer
 const lineXml = (l) => `    <ram:IncludedSupplyChainTradeLineItem>
       <ram:AssociatedDocumentLineDocument><ram:LineID>${l.id}</ram:LineID></ram:AssociatedDocumentLineDocument>
-      <ram:SpecifiedTradeProduct><ram:Name>${x(l.name)}</ram:Name>${l.description ? `<ram:Description>${x(l.description)}</ram:Description>` : ""}</ram:SpecifiedTradeProduct>
+      <ram:SpecifiedTradeProduct><ram:Name>${x(l.name)}</ram:Name>${blank(l.description) ? "" : `<ram:Description>${x(l.description)}</ram:Description>`}</ram:SpecifiedTradeProduct>
       <ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${eur(l.price)}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>
       <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="${x(l.unitCode || "C62")}">${x(l.quantity)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
       <ram:SpecifiedLineTradeSettlement>
@@ -231,11 +231,11 @@ ${taxIds.map(([scheme, v]) => `        <ram:SpecifiedTaxRegistration><ram:ID sch
       <ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">${ymd(f.deliveryDate)}</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent>
     </ram:ApplicableHeaderTradeDelivery>
     <ram:ApplicableHeaderTradeSettlement>
-      <ram:PaymentReference>${x(f.payment.reference || f.number)}</ram:PaymentReference>
+      <ram:PaymentReference>${x(blank(f.payment.reference) ? f.number : f.payment.reference)}</ram:PaymentReference>
       <ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
       <ram:SpecifiedTradeSettlementPaymentMeans>
         <ram:TypeCode>58</ram:TypeCode>
-        <ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${x(iban)}</ram:IBANID>${f.payment.accountName ? `<ram:AccountName>${x(f.payment.accountName)}</ram:AccountName>` : ""}</ram:PayeePartyCreditorFinancialAccount>
+        <ram:PayeePartyCreditorFinancialAccount><ram:IBANID>${x(iban)}</ram:IBANID>${blank(f.payment.accountName) ? "" : `<ram:AccountName>${x(f.payment.accountName)}</ram:AccountName>`}</ram:PayeePartyCreditorFinancialAccount>
       </ram:SpecifiedTradeSettlementPaymentMeans>
 ${groups.map(taxXml).join("\n")}
       <ram:SpecifiedTradePaymentTerms><ram:Description>${x(f.payment.terms)}</ram:Description><ram:DueDateDateTime><udt:DateTimeString format="102">${ymd(f.dueDate)}</udt:DateTimeString></ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms>

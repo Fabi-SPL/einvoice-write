@@ -63,6 +63,8 @@ const cases = [
   { name: "a discount code with a fixed space after it, as a word processor writes", change: (f) => { f.payment.terms = "#SKONTO#TAGE=7#PROZENT=2.00#\u00A0\n" }, code: 2, reason: /1 problem\(s\): payment\.terms: a line that starts with # must be a discount code.*2\.00#\(hidden U\+00A0\)$/ },
   { name: "payment terms with a second line that starts with an order number", change: (f) => { f.payment.terms = "14 Tage netto.\n#4711 bitte angeben" }, code: 2, reason: /1 problem\(s\): payment\.terms: a line that starts with # must be a discount code.*: #4711 bitte angeben$/ },
   { name: "an order number with # inside a line of the payment terms", change: (f) => { f.payment.terms = "Bitte #4711 angeben. 14 Tage netto." }, code: 0, reason: /^WROTE /, holds: ["<ram:Description>Bitte #4711 angeben. 14 Tage netto.</ram:Description>"] },
+  { name: "optional fields that hold only a space or a line break are left out", change: (f) => { f.seller.tradingName = " "; f.lines[0].description = "\n"; f.payment.accountName = " " }, code: 0, reason: /^WROTE /, lacks: /<ram:(TradingBusinessName|Description|AccountName)>\s*</ },
+  { name: "a payment reference that is only a space becomes the invoice number", change: (f) => { f.payment.reference = " " }, code: 0, reason: /^WROTE /, holds: [`<ram:PaymentReference>${example.number}</ram:PaymentReference>`] },
   { name: "an open [FILL ...] VAT id", change: (f) => { f.seller.vatId = "[FILL VAT id]" }, code: 2, reason: /still open: seller\.vatId$/ },
 ]
 
@@ -77,7 +79,7 @@ for (const c of cases) {
   const said = (r.stdout + r.stderr).trim().replaceAll(tmp + path.sep, "")
   const wrote = fs.existsSync(xml)
   const text = wrote ? fs.readFileSync(xml, "utf8") : ""
-  const ok = r.status === c.code && c.reason.test(said) && wrote === (c.code === 0) && (c.holds || []).every((h) => text.includes(h)) && !(c.lacks && text.includes(c.lacks))
+  const ok = r.status === c.code && c.reason.test(said) && wrote === (c.code === 0) && (c.holds || []).every((h) => text.includes(h)) && !(c.lacks && (c.lacks instanceof RegExp ? c.lacks.test(text) : text.includes(c.lacks)))
   if (!ok) bad++
   console.log(`${ok ? "ok  " : "FAIL"} ${c.name}: exit ${r.status}, file ${wrote ? "written" : "not written"}, said: ${said.split("\n")[0]}`)
 }

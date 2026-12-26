@@ -27,16 +27,21 @@ WROTE examples/invoice.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type
 It writes nothing and exits with a reason when:
 
 - a field it prints is missing, empty or null, or a field name is one it does not know; a misspelled name is reported with the name it most likely meant;
-- a text holds a control character, or a country is not a two letter code such as DE;
+- a text holds a control character;
+- a country is not on the official code list, such as UK, whose code is GB;
+- a unit is not on the official code list, such as Stk or Std. STK in capitals is on the list and means a cigarette stick, so it is refused too: a piece is C62 or H87. An empty unit is refused as well. Leave the field out only for a piece;
+- the seller has neither a VAT id nor a Steuernummer, a German VAT id is not DE and nine digits, or a German Steuernummer is not 10, 11 or 13 digits;
+- the seller has only a Steuernummer and gives no register number or supplier number with it (why: [the field file](#the-field-file));
 - the type is not 380 (an invoice), or a line has a VAT rate of 0;
+- a line of the payment terms starts with `#` and is not a discount code in its exact form (see `payment` in [the field file](#the-field-file)); the validator rejects such a file (rule BR-DE-18);
 - a value still reads `[FILL ...]`, so a half filled template never becomes a file;
-- the totals it computes (each line, the VAT per rate, the invoice) differ from the totals printed in the field file; money is counted in whole cents, never in floating point;
+- the net, VAT or gross total it computes differs from the one printed in the field file; money is counted in whole cents, never in floating point. A wrong VAT rate that leaves all three totals the same is not noticed;
 - a date is not written as YYYY-MM-DD, or names a day that does not exist, such as 31 February;
 - the IBAN check digits fail.
 
 A field file saved with a byte order mark, as some Windows editors save it, is read as usual.
 
-`node test/refuse.mjs` runs the example, one broken copy for each case and the example saved with a byte order mark. Our run on Node 24:
+`node test/refuse.mjs` runs the example, a broken copy for each case it must refuse and the other forms it must write. Our run on Node 24:
 
 ```
 ok   example as it is: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
@@ -57,7 +62,39 @@ ok   a line at 0 percent VAT: exit 2, file not written, said: REFUSED: lines[1].
 ok   31 February: exit 2, file not written, said: REFUSED: deliveryDate names a day that does not exist: 2026-02-31
 ok   a file that is not JSON: exit 2, file not written, said: REFUSED: fields.json is not JSON: Expected ',' or '}' after property value in JSON at position 1275 (line 1 column 1276)
 ok   the example saved with a byte order mark: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
-all 18 cases behaved as expected
+ok   a Steuernummer typed as the VAT id: exit 2, file not written, said: REFUSED: 1 problem(s): seller.vatId must be the country letters and the number, such as DE123456789 (a Steuernummer goes into seller.taxNumber): 12/345/67890
+ok   a VAT id without its country letters: exit 2, file not written, said: REFUSED: 1 problem(s): seller.vatId must be the country letters and the number, such as DE123456789 (a Steuernummer goes into seller.taxNumber): 123456789
+ok   a VAT id from no country, ZZ: exit 2, file not written, said: REFUSED: 1 problem(s): seller.vatId must be the country letters and the number, such as DE123456789 (a Steuernummer goes into seller.taxNumber): ZZ123456789
+ok   a German VAT id one digit short: exit 2, file not written, said: REFUSED: 1 problem(s): seller.vatId: a German VAT id is DE and nine digits without spaces, such as DE123456789: DE12345678
+ok   a German VAT id with spaces: exit 2, file not written, said: REFUSED: 1 problem(s): seller.vatId: a German VAT id is DE and nine digits without spaces, such as DE123456789: DE 123 456 789
+ok   neither a VAT id nor a Steuernummer: exit 2, file not written, said: REFUSED: 1 problem(s): missing seller.vatId or seller.taxNumber
+ok   a Steuernummer and nothing else that names the seller: exit 2, file not written, said: REFUSED: 1 problem(s): seller.taxNumber without a VAT id also needs seller.registerNumber or, if you are in no register, seller.supplierNumber: the number the buyer keeps you under as a supplier (rule BR-CO-26)
+ok   a Steuernummer that is still applied for: exit 2, file not written, said: REFUSED: 1 problem(s): seller.taxNumber: a German Steuernummer is 10, 11 or 13 digits, with slashes or spaces between them, such as 12/345/67890: beantragt
+ok   a Steuernummer with a supplier number: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a Steuernummer with a register number: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a Steuernummer beside the VAT id: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a supplier number with an ampersand: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a Greek VAT id, EL: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a buyer in UK: exit 2, file not written, said: REFUSED: 1 problem(s): buyer.country UK is not on the country code list (the code is GB)
+ok   a buyer in EL, which is only for VAT ids: exit 2, file not written, said: REFUSED: 1 problem(s): buyer.country EL is not on the country code list (the code is GR)
+ok   a buyer in Kosovo, 1A: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   the unit Std: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode Std is not on the unit code list (did you mean HUR?)
+ok   the unit h: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode h is not on the unit code list (did you mean HUR?)
+ok   the unit Stk: exit 2, file not written, said: REFUSED: 1 problem(s): lines[1].unitCode Stk is not on the unit code list (did you mean C62 or H87?)
+ok   the unit STK, a real code with another meaning: exit 2, file not written, said: REFUSED: 1 problem(s): lines[1].unitCode STK is the code for a cigarette stick; a piece is C62 or H87
+ok   the unit of the hours an empty text: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode is empty: write HUR for hours, or leave the field out for a piece (C62)
+ok   the unit of the hours null, as an export writes an empty cell: exit 2, file not written, said: REFUSED: 1 problem(s): lines[0].unitCode is empty: write HUR for hours, or leave the field out for a piece (C62)
+ok   the unit left out, which means a piece: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a discount code with its line break: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a discount code without a line break after it: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a discount code needs a line break right after it (\n in the field file), and no text between two # signs further down
+ok   a discount code with a German comma: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #SKONTO#TAGE=7#PROZENT=2,00#
+ok   a discount code with a fixed space after it, as a word processor writes: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #SKONTO#TAGE=7#PROZENT=2.00#(hidden U+00A0)
+ok   payment terms with a second line that starts with an order number: exit 2, file not written, said: REFUSED: 1 problem(s): payment.terms: a line that starts with # must be a discount code such as #SKONTO#TAGE=7#PROZENT=2.00# and nothing else on that line; start any other line with a word: #4711 bitte angeben
+ok   an order number with # inside a line of the payment terms: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   optional fields that hold only a space or a line break are left out: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a payment reference that is only a space becomes the invoice number: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   an open [FILL ...] VAT id: exit 2, file not written, said: REFUSED: 1 field(s) still open: seller.vatId
+all 50 cases behaved as expected
 ```
 
 ## What the official validator says
@@ -75,17 +112,22 @@ java -jar validator-1.6.3-standalone.jar -s <config>/scenarios.xml -r <config> -
 
 The second file is there to show the validator is really reading the totals.
 
+On 22 December 2026 the same validator accepted, also without a message, an invoice with a Steuernummer and a supplier number, one with a Steuernummer and a register number, and one invoice with a line for each of the 2161 unit codes the writer takes.
+
 ## The field file
 
 - `typeCode`: 380 (an invoice). Leave it out or write 380; any other type is refused.
 - `number`, `issueDate`, `deliveryDate`, `dueDate`.
 - `buyerReference`: the order number or Leitweg-ID the buyer gave you (BT-10).
-- `seller`: name, address, VAT id, a contact person with phone and email, and the electronic address (BT-34).
+- `seller`: name, address, a contact person with phone and email, the electronic address (BT-34), and the VAT id as `vatId`, the Steuernummer as `taxNumber`, or both. German law asks for one of the two ([§ 14 Abs. 4 Nr. 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__14.html)). The Steuernummer is the one your tax office gave your business, not your personal Steuer-ID.
+- With a `taxNumber` and no `vatId`, the invoice standard, not the law, also wants a number that tells the buyer who you are (rule BR-CO-26). Give `registerNumber`, such as HRB 12345. If you are in no register, give `supplierNumber`: the number your buyer keeps you under as a supplier. The buyer usually assigns it, so ask them.
 - `buyer`: name, address and electronic address (BT-49).
-- `lines`: name, optional description, quantity, `unitCode` (C62 for a piece by default, HUR for hours), `netPrice`, `vatRate`.
+- `lines`: name, optional description, quantity, `unitCode` (HUR for hours; leave the field out for a piece, C62; [every code with its name](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNECERec20/)), `netPrice`, `vatRate`.
 - `printed`: net, VAT and gross as you expect them. The script checks its own sums against these.
-- `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text.
+- `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text. A discount for early payment can stand there in words, or as the code the standard reads: `"#SKONTO#TAGE=7#PROZENT=2.00#\n"` for 2 percent within 7 days, with a point, two decimals and the line break. Any other line must not start with `#`.
 - `notes`: optional free text lines.
+
+`tradingName`, `description` and `accountName` are left out of the file when they are empty or hold only spaces. Without a `reference`, the invoice number stands in its place.
 
 Fields whose name starts with an underscore are comments and are never printed.
 
@@ -93,8 +135,10 @@ Fields whose name starts with an underscore are comments and are never printed.
 
 - Only standard rated VAT (category S). No reverse charge, no exempt or zero rated lines, no small business notice.
 - No allowances or charges, no credit notes, no prepayment set off.
+- Net prices have at most two decimals, and neither a price nor a quantity can be negative.
 - No ZUGFeRD PDF: it writes the XML only, and it does not send the invoice.
 - Payment by SEPA credit transfer only.
+- It checks the form of a VAT id and of a Steuernummer. It does not look up whether the number exists or belongs to the seller.
 - It is not bookkeeping software.
 
 For the whole standard in JavaScript, [e-invoice-eu](https://github.com/gflohr/e-invoice-eu) covers far more. This repository is for reading how an XRechnung is built in one file, or for a small script that writes one.
@@ -107,7 +151,9 @@ The offer is new. Write to hello@keled.de with the system your invoices come fro
 
 ## Kurz auf Deutsch
 
-einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, die Summen nicht zu den gedruckten passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
+einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, eine Zeile der Zahlungsbedingungen mit # beginnt und kein genauer Skonto-Code ist, Netto, Umsatzsteuer oder Brutto nicht zu den gedruckten Summen passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Ein falscher Steuersatz, bei dem alle drei Summen gleich bleiben, fällt nicht auf. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
+
+Wenn Sie keine USt-IdNr. haben, tragen Sie die Steuernummer Ihres Betriebs als `taxNumber` ein, nicht Ihre persönliche Steuer-ID. § 14 UStG verlangt nur eine von beiden, Steuernummer oder USt-IdNr. Ohne USt-IdNr. verlangt die Norm zusätzlich eine Registernummer (`registerNumber`) oder, wenn Sie in keinem Register stehen, die Lieferantennummer, unter der Ihr Kunde Sie führt (`supplierNumber`). Diese Nummer vergibt in der Regel der Kunde.
 
 ## An Ihre Rechnungsstellung anbinden
 

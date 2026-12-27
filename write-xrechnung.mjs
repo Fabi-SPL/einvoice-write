@@ -15,7 +15,8 @@
 //   a value still reads [FILL ...],
 //   a net price is not digits with a point and at most ten decimals,
 //   a date is not YYYY-MM-DD or names a day that does not exist,
-//   the IBAN check digits fail,
+//   the IBAN check digits fail, or a German IBAN is not DE and 20 digits,
+//   the order number or the buyer reference has a line break inside,
 //   the totals it computes in cents differ from the totals printed in the field file.
 // Scope: standard rated VAT only (category S), one or more lines, one or more rates,
 // payment by SEPA credit transfer (code 58). See README.md for what it leaves out.
@@ -48,7 +49,8 @@ const REQUIRED = {
 const PARTS = ["seller", "buyer", "printed", "payment"]
 const problems = []
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
-const blank = (v) => v === undefined || v === null || (typeof v === "string" && !v.trim())
+const bare = (v) => String(v).replace(/^[\s\u200B]+|[\s\u200B]+$/g, "") // what a copied cell brings along: spaces, tabs, line breaks, a byte order mark (\s covers it), a zero width space
+const blank = (v) => v === undefined || v === null || (typeof v === "string" && !bare(v))
 const lev = (a, b) => {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
   for (let j = 1; j <= b.length; j++) d[0][j] = j
@@ -76,6 +78,7 @@ if (isObj(f)) {
   if (f.notes !== undefined && (!Array.isArray(f.notes) || f.notes.some((n) => typeof n !== "string" || !n.trim()))) problems.push("notes must be a list of texts")
   if (f.typeCode !== undefined && String(f.typeCode) !== "380") problems.push(`typeCode ${f.typeCode}: this writer writes invoices (380) only, no credit notes or other types`)
   const given = (v) => !blank(v) && !String(v).includes("[FILL") // an open value is named as open further down
+  for (const k of ["orderNumber", "buyerReference"]) if (given(f[k]) && /[\r\n\u0085\u2028\u2029]/.test(bare(f[k]))) problems.push(`${k} has a line break inside; it must stand on one line`)
   const countries = new Set(countryCodes().split(" "))
   for (const p of ["seller", "buyer"]) if (isObj(f[p]) && !blank(f[p].country)) {
     const c = String(f[p].country)
@@ -176,8 +179,10 @@ for (const d of ["issueDate", "deliveryDate", "dueDate"]) {
 }
 const ymd = (d) => d.replaceAll("-", "")
 
-// 4. IBAN check digits (ISO 13616, mod 97), so a mistyped account never reaches a file
+// 4. The IBAN: a German one is DE and 20 digits, and the check digits (ISO 13616, mod 97) must fit. The form has to be checked
+// too: after a digit is dropped or typed twice the check digits still fit about once in 60 times, and the validator lets it through
 const iban = String(f.payment.iban).replace(/\s+/g, "").toUpperCase()
+if (iban.startsWith("DE") && !/^DE\d{20}$/.test(iban)) refuse(2, `a German IBAN is DE and 20 digits, this one is not: ${iban}`)
 const ibanNum = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55))
 if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban) || BigInt(ibanNum) % 97n !== 1n) refuse(2, `IBAN check digits fail: ${iban}`)
 
@@ -214,7 +219,7 @@ ${(f.notes || []).map((n) => `    <ram:IncludedNote><ram:Content>${x(n)}</ram:Co
   <rsm:SupplyChainTradeTransaction>
 ${lines.map(lineXml).join("\n")}
     <ram:ApplicableHeaderTradeAgreement>
-      <ram:BuyerReference>${x(f.buyerReference)}</ram:BuyerReference>
+      <ram:BuyerReference>${x(bare(f.buyerReference))}</ram:BuyerReference>
       <ram:SellerTradeParty>
 ${blank(S.supplierNumber) ? "" : `        <ram:ID>${x(S.supplierNumber)}</ram:ID>\n`}        <ram:Name>${x(S.name)}</ram:Name>
 ${legal ? `        <ram:SpecifiedLegalOrganization>${legal}</ram:SpecifiedLegalOrganization>\n` : ""}        <ram:DefinedTradeContact>
@@ -231,7 +236,7 @@ ${taxIds.map(([scheme, v]) => `        <ram:SpecifiedTaxRegistration><ram:ID sch
         <ram:PostalTradeAddress><ram:PostcodeCode>${x(B.postcode)}</ram:PostcodeCode><ram:LineOne>${x(B.street)}</ram:LineOne><ram:CityName>${x(B.city)}</ram:CityName><ram:CountryID>${x(B.country)}</ram:CountryID></ram:PostalTradeAddress>
         <ram:URIUniversalCommunication><ram:URIID schemeID="EM">${x(B.electronicAddress)}</ram:URIID></ram:URIUniversalCommunication>
       </ram:BuyerTradeParty>
-${blank(f.orderNumber) ? "" : `      <ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>${x(f.orderNumber)}</ram:IssuerAssignedID></ram:BuyerOrderReferencedDocument>\n`}    </ram:ApplicableHeaderTradeAgreement>
+${blank(f.orderNumber) ? "" : `      <ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>${x(bare(f.orderNumber))}</ram:IssuerAssignedID></ram:BuyerOrderReferencedDocument>\n`}    </ram:ApplicableHeaderTradeAgreement>
     <ram:ApplicableHeaderTradeDelivery>
       <ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">${ymd(f.deliveryDate)}</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent>
     </ram:ApplicableHeaderTradeDelivery>

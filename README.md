@@ -35,9 +35,11 @@ It writes nothing and exits with a reason when:
 - the type is not 380 (an invoice), or a line has a VAT rate of 0;
 - a line of the payment terms starts with `#` and is not a discount code in its exact form (see `payment` in [the field file](#the-field-file)); the validator rejects such a file (rule BR-DE-18);
 - a value still reads `[FILL ...]`, so a half filled template never becomes a file;
-- the net, VAT or gross total it computes differs from the one printed in the field file; money is counted in whole cents, never in floating point. A wrong VAT rate that leaves all three totals the same is not noticed;
+- a net price is not digits with a point and at most ten decimals;
+- the net, VAT or gross total it computes differs from the one printed in the field file; prices and money are counted in whole numbers, never in floating point. A wrong VAT rate that leaves all three totals the same is not noticed;
 - a date is not written as YYYY-MM-DD, or names a day that does not exist, such as 31 February;
-- the IBAN check digits fail.
+- the IBAN check digits fail, or a German IBAN is not DE and 20 digits. After a digit is dropped or typed twice the check digits still fit about once in 60 times, and the validator lets such a number through. For other countries only the check digits are checked;
+- the order number or the buyer reference has a line break inside. Spaces, line breaks and invisible marks around them, as a copied cell brings them, are cut off.
 
 A field file saved with a byte order mark, as some Windows editors save it, is read as usual.
 
@@ -49,6 +51,10 @@ ok   an open [FILL ...] value: exit 2, file not written, said: REFUSED: 1 field(
 ok   printed VAT one cent high: exit 3, file not written, said: REFUSED: computed 1179.90 / 219.39 / 1399.29 differs from printed 1179.90 / 219.40 / 1399.30 in vat, gross
 ok   a date in German order: exit 2, file not written, said: REFUSED: deliveryDate is not YYYY-MM-DD: 14.12.2026
 ok   an IBAN with one digit changed: exit 2, file not written, said: REFUSED: IBAN check digits fail: DE89370400440532013001
+ok   a German IBAN with one digit too many, whose check digits still fit: exit 2, file not written, said: REFUSED: a German IBAN is DE and 20 digits, this one is not: DE813704004405320130000
+ok   a German IBAN with one digit too few, whose check digits still fit: exit 2, file not written, said: REFUSED: a German IBAN is DE and 20 digits, this one is not: DE5137040044053201300
+ok   a German IBAN with letters at the end, whose check digits still fit: exit 2, file not written, said: REFUSED: a German IBAN is DE and 20 digits, this one is not: DE481203000000002020AB
+ok   an Austrian IBAN, which is shorter: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
 ok   the buyer's city left out: exit 2, file not written, said: REFUSED: 1 problem(s): missing buyer.city
 ok   the buyer's city null, as an export writes an empty cell: exit 2, file not written, said: REFUSED: 1 problem(s): missing buyer.city
 ok   buyerReference an empty text: exit 2, file not written, said: REFUSED: 1 problem(s): missing buyerReference
@@ -100,8 +106,21 @@ ok   an order number that is only a space is left out: exit 0, file written, sai
 ok   an order number and no buyer reference, which every XRechnung needs: exit 2, file not written, said: REFUSED: 1 problem(s): missing buyerReference
 ok   orderNumber written with a small n: exit 2, file not written, said: REFUSED: 1 problem(s): unknown field ordernumber (did you mean orderNumber?)
 ok   an open [FILL ...] order number: exit 2, file not written, said: REFUSED: 1 field(s) still open: orderNumber
+ok   marks from a copied cell around both numbers are cut off: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   a buyer reference that is only a zero width space: exit 2, file not written, said: REFUSED: 1 problem(s): missing buyerReference
+ok   an order number with a line break inside: exit 2, file not written, said: REFUSED: 1 problem(s): orderNumber has a line break inside; it must stand on one line
+ok   a buyer reference with a line break inside: exit 2, file not written, said: REFUSED: 1 problem(s): buyerReference has a line break inside; it must stand on one line
+ok   500 washers at 0.162 euros each: exit 0, file written, said: WROTE out.xml: 1 line(s), net 81.00 vat 15.39 gross 96.39 type 380
+ok   the same washers with a wrong price, 0.1631, which the validator lets through with a warning: exit 3, file not written, said: REFUSED: computed 81.55 / 15.49 / 97.04 differs from printed 81.00 / 15.39 / 96.39 in net, vat, gross
+ok   the price with twenty decimals, as a database writes it, prints as 0.162: exit 0, file written, said: WROTE out.xml: 1 line(s), net 81.00 vat 15.39 gross 96.39 type 380
+ok   a price in whole euros with ten zeros prints with two: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   three screws at 0.035 euros, where half a cent rounds up: exit 0, file written, said: WROTE out.xml: 1 line(s), net 0.11 vat 0.02 gross 0.13 type 380
+ok   a price with ten decimals, where floating point is one cent high: exit 0, file written, said: WROTE out.xml: 1 line(s), net 90.07 vat 17.11 gross 107.18 type 380
+ok   a price with eleven decimals: exit 2, file not written, said: REFUSED: lines[0].netPrice must be digits with a point and at most ten decimals, in quotes, such as "0.162": 0.16200000001
+ok   a price with a German comma: exit 2, file not written, said: REFUSED: lines[0].netPrice must be digits with a point and at most ten decimals, in quotes, such as "0.162": 0,162
+ok   a price of 1234 euros written 1.234, with a German thousands point: exit 3, file not written, said: REFUSED: computed 1.23 / 0.23 / 1.46 differs from printed 1234.00 / 234.46 / 1468.46 in net, vat, gross
 ok   an open [FILL ...] VAT id: exit 2, file not written, said: REFUSED: 1 field(s) still open: seller.vatId
-all 57 cases behaved as expected
+all 74 cases behaved as expected
 ```
 
 ## What the official validator says
@@ -121,16 +140,19 @@ The second file is there to show the validator is really reading the totals.
 
 On 22 December 2026 the same validator accepted, also without a message, an invoice with a Steuernummer and a supplier number, one with a Steuernummer and a register number, and one invoice with a line for each of the 2161 unit codes the writer takes. On 27 December 2026 it accepted, again without a message, an invoice with a Leitweg-ID and an order number, each in its own field. It rejected a copy with an empty order number (PEPPOL-EN16931-R008).
 
+The same day it accepted, without a message, invoices with prices finer than a cent, such as 500 pieces at 0.162 euros. It does not refuse a wrong price: with 0.1631 beside the line total of 81.00 it only warns (PEPPOL-EN16931-R120) and still accepts the file. The script refuses that field file, because its own sum is 81.55.
+
 ## The field file
 
 - `typeCode`: 380 (an invoice). Leave it out or write 380; any other type is refused.
 - `number`, `issueDate`, `deliveryDate`, `dueDate`.
 - `buyerReference`: the Leitweg-ID or other reference the buyer gave you (BT-10). Every XRechnung needs it (rule BR-DE-15). If the buyer gave you only an order number, write it here and in `orderNumber`.
-- `orderNumber`: optional, the buyer's order number (BT-13), in quotes so no digit is lost. Some public offices want it in this field beside the Leitweg-ID and may reject an invoice without it, such as the [Bundesnetzagentur](https://www.bundesnetzagentur.de/EN/General/Bundesnetzagentur/e_Invoice/start.html) and the [BSI](https://www.bsi.bund.de/EN/Service-Navi/Die-E-Rechnung-im-BSI/die-e-rechnung-im-bsi.html).
+- `orderNumber`: optional, the buyer's order number (BT-13; on a German contract it may be called Bestellnummer or Auftragsnummer), in quotes so no digit is lost. Some public offices want it in this field beside the Leitweg-ID and may reject an invoice without it: the [BSI](https://www.bsi.bund.de/EN/Service-Navi/Die-E-Rechnung-im-BSI/die-e-rechnung-im-bsi.html), and the [Bundesnetzagentur](https://www.bundesnetzagentur.de/EN/General/Bundesnetzagentur/e_Invoice/start.html) if the contract names one.
 - `seller`: name, address, a contact person with phone and email, the electronic address (BT-34), and the VAT id as `vatId`, the Steuernummer as `taxNumber`, or both. German law asks for one of the two ([§ 14 Abs. 4 Nr. 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__14.html)). The Steuernummer is the one your tax office gave your business, not your personal Steuer-ID.
 - With a `taxNumber` and no `vatId`, the invoice standard, not the law, also wants a number that tells the buyer who you are (rule BR-CO-26). Give `registerNumber`, such as HRB 12345. If you are in no register, give `supplierNumber`: the number your buyer keeps you under as a supplier. The buyer usually assigns it, so ask them.
 - `buyer`: name, address and electronic address (BT-49).
-- `lines`: name, optional description, quantity, `unitCode` (HUR for hours; leave the field out for a piece, C62; [every code with its name](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNECERec20/)), `netPrice`, `vatRate`.
+- `lines`: name, optional description, quantity, `unitCode` (HUR for hours; leave the field out for a piece, C62; [every code with its name](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNECERec20/)), `netPrice` for one unit, `vatRate`.
+- `netPrice` may have up to ten decimals, such as `"0.162"` for a washer. The invoice shows the price as you gave it, without zeros at its end, and at least two decimals. The point always starts the decimals: `"1.234"` is 1.234 euros, not 1234. Each line total is rounded to the cent.
 - `printed`: net, VAT and gross as you expect them. The script checks its own sums against these.
 - `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text. A discount for early payment can stand there in words, or as the code the standard reads: `"#SKONTO#TAGE=7#PROZENT=2.00#\n"` for 2 percent within 7 days, with a point, two decimals and the line break. Any other line must not start with `#`.
 - `notes`: optional free text lines.
@@ -143,7 +165,8 @@ Fields whose name starts with an underscore are comments and are never printed.
 
 - Only standard rated VAT (category S). No reverse charge, no exempt or zero rated lines, no small business notice.
 - No allowances or charges, no credit notes, no prepayment set off.
-- Net prices have at most two decimals, and neither a price nor a quantity can be negative.
+- Neither a price nor a quantity can be negative, and a quantity has at most four decimals.
+- No price per 100 or per 1,000 pieces: give the price of one.
 - No ZUGFeRD PDF: it writes the XML only, and it does not send the invoice.
 - Payment by SEPA credit transfer only.
 - It checks the form of a VAT id and of a Steuernummer. It does not look up whether the number exists or belongs to the seller.
@@ -159,11 +182,13 @@ The offer is new. Write to hello@keled.de with the system your invoices come fro
 
 ## Kurz auf Deutsch
 
-einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, eine Zeile der Zahlungsbedingungen mit # beginnt und kein genauer Skonto-Code ist, Netto, Umsatzsteuer oder Brutto nicht zu den gedruckten Summen passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Ein falscher Steuersatz, bei dem alle drei Summen gleich bleiben, fällt nicht auf. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
+einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, eine Zeile der Zahlungsbedingungen mit # beginnt und kein genauer Skonto-Code ist, Netto, Umsatzsteuer oder Brutto nicht zu den gedruckten Summen passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist, die IBAN-Prüfziffer nicht stimmt oder eine deutsche IBAN nicht aus DE und 20 Ziffern besteht. Ein falscher Steuersatz, bei dem alle drei Summen gleich bleiben, fällt nicht auf. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
 
 Wenn Sie keine USt-IdNr. haben, tragen Sie die Steuernummer Ihres Betriebs als `taxNumber` ein, nicht Ihre persönliche Steuer-ID. § 14 UStG verlangt nur eine von beiden, Steuernummer oder USt-IdNr. Ohne USt-IdNr. verlangt die Norm zusätzlich eine Registernummer (`registerNumber`) oder, wenn Sie in keinem Register stehen, die Lieferantennummer, unter der Ihr Kunde Sie führt (`supplierNumber`). Diese Nummer vergibt in der Regel der Kunde.
 
-Die Bestellnummer Ihres Kunden gehört in Anführungszeichen in `orderNumber` (BT-13), die Leitweg-ID oder eine andere Referenz in `buyerReference` (BT-10). `buyerReference` braucht jede XRechnung. Hat Ihr Kunde Ihnen nur eine Bestellnummer genannt, tragen Sie sie in beide Felder ein. Die [Bundesnetzagentur](https://www.bundesnetzagentur.de/DE/Allgemeines/DieBundesnetzagentur/BeschaffungAusschreibungen/e_Rechnung/start.html) und das [BSI](https://www.bsi.bund.de/DE/Service-Navi/Die-E-Rechnung-im-BSI/die-e-rechnung-im-bsi.html) verlangen beide Angaben und können eine Rechnung ohne Bestellnummer ablehnen.
+Die Bestellnummer Ihres Kunden (beim BSI heißt sie Auftragsnummer) gehört in Anführungszeichen in `orderNumber` (BT-13), die Leitweg-ID oder eine andere Referenz in `buyerReference` (BT-10). `buyerReference` braucht jede XRechnung. Hat Ihr Kunde Ihnen nur eine Bestellnummer genannt, tragen Sie sie in beide Felder ein. Die [Bundesnetzagentur](https://www.bundesnetzagentur.de/DE/Allgemeines/DieBundesnetzagentur/BeschaffungAusschreibungen/e_Rechnung/start.html) und das [BSI](https://www.bsi.bund.de/DE/Service-Navi/Die-E-Rechnung-im-BSI/die-e-rechnung-im-bsi.html) verlangen beide Angaben. Das BSI kann eine Rechnung ohne Bestellnummer ablehnen, die Bundesnetzagentur, wenn im Vertrag eine steht.
+
+Der Nettopreis (`netPrice`) gilt für ein Stück oder eine Einheit und darf bis zu zehn Nachkommastellen haben, zum Beispiel `"0.162"` für eine Unterlegscheibe, mit Punkt statt Komma. Ein Punkt trennt immer die Nachkommastellen: `"1.234"` ist etwas mehr als ein Euro, nicht 1234. Der Betrag jeder Zeile wird auf den Cent gerundet. Einen Preis je 100 oder je 1.000 Stück rechnen Sie bitte auf ein Stück um.
 
 ## An Ihre Rechnungsstellung anbinden
 

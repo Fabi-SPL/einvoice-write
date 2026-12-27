@@ -1,5 +1,6 @@
 // refuse.mjs: runs the writer on the example (must write), on broken copies (each must refuse, for its own reason)
-// and on the forms it must write: a byte order mark, a Steuernummer, a Greek VAT id, a buyer in Kosovo, an order number.
+// and on the forms it must write: a byte order mark, a Steuernummer, a Greek VAT id, a buyer in Kosovo, an order number,
+// a price finer than a cent.
 //   node test/refuse.mjs        prints one line per case and exits 1 if any case behaves otherwise
 import fs from "node:fs"
 import os from "node:os"
@@ -15,12 +16,19 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "einvoice-write-"))
 // a seller who has no VAT id, only the Steuernummer
 const steuernummer = (more) => (f) => { delete f.seller.vatId; Object.assign(f.seller, { taxNumber: "12/345/67890" }, more) }
 
+// one line of small parts instead of the two lines of the example, and the totals printed beside it
+const parts = (quantity, netPrice, net, vat, gross) => (f) => { f.lines = [{ name: "Unterlegscheibe M8", quantity, netPrice, vatRate: "19" }]; f.printed = { net, vat, gross } }
+
 const cases = [
   { name: "example as it is", change: () => {}, code: 0, reason: /^WROTE / },
   { name: "an open [FILL ...] value", change: (f) => { f.buyerReference = "[FILL order number]" }, code: 2, reason: /still open: buyerReference/ },
   { name: "printed VAT one cent high", change: (f) => { f.printed.vat = "219.40"; f.printed.gross = "1399.30" }, code: 3, reason: /differs from printed .* in vat, gross/ },
   { name: "a date in German order", change: (f) => { f.deliveryDate = "14.12.2026" }, code: 2, reason: /deliveryDate is not YYYY-MM-DD/ },
   { name: "an IBAN with one digit changed", change: (f) => { f.payment.iban = "DE89 3704 0044 0532 0130 01" }, code: 2, reason: /IBAN check digits fail/ },
+  { name: "a German IBAN with one digit too many, whose check digits still fit", change: (f) => { f.payment.iban = "DE81 3704 0044 0532 0130 000" }, code: 2, reason: /a German IBAN is DE and 20 digits, this one is not: DE813704004405320130000$/ },
+  { name: "a German IBAN with one digit too few, whose check digits still fit", change: (f) => { f.payment.iban = "DE51 3704 0044 0532 0130 0" }, code: 2, reason: /a German IBAN is DE and 20 digits/ },
+  { name: "a German IBAN with letters at the end, whose check digits still fit", change: (f) => { f.payment.iban = "DE48 1203 0000 0000 2020 AB" }, code: 2, reason: /a German IBAN is DE and 20 digits/ },
+  { name: "an Austrian IBAN, which is shorter", change: (f) => { f.payment.iban = "AT61 1904 3002 3457 3201" }, code: 0, reason: /^WROTE /, holds: ["<ram:IBANID>AT611904300234573201</ram:IBANID>"] },
   { name: "the buyer's city left out", change: (f) => { delete f.buyer.city }, code: 2, reason: /problem\(s\): missing buyer\.city$/ },
   { name: "the buyer's city null, as an export writes an empty cell", change: (f) => { f.buyer.city = null }, code: 2, reason: /missing buyer\.city$/ },
   { name: "buyerReference an empty text", change: (f) => { f.buyerReference = " " }, code: 2, reason: /missing buyerReference$/ },
@@ -72,6 +80,19 @@ const cases = [
   { name: "an order number and no buyer reference, which every XRechnung needs", change: (f) => { f.orderNumber = f.buyerReference; delete f.buyerReference }, code: 2, reason: /1 problem\(s\): missing buyerReference$/ },
   { name: "orderNumber written with a small n", change: (f) => { f.ordernumber = "4500012345" }, code: 2, reason: /1 problem\(s\): unknown field ordernumber \(did you mean orderNumber\?\)$/ },
   { name: "an open [FILL ...] order number", change: (f) => { f.orderNumber = "[FILL order number]" }, code: 2, reason: /1 field\(s\) still open: orderNumber$/ },
+  { name: "marks from a copied cell around both numbers are cut off", change: (f) => { f.buyerReference = "\uFEFF04011000-12345-03\t"; f.orderNumber = " \u200B4500012345\u200B\r\n" }, code: 0, reason: /^WROTE /, holds: ["<ram:BuyerReference>04011000-12345-03</ram:BuyerReference>", "<ram:IssuerAssignedID>4500012345</ram:IssuerAssignedID>"] },
+  { name: "a buyer reference that is only a zero width space", change: (f) => { f.buyerReference = "\u200B" }, code: 2, reason: /1 problem\(s\): missing buyerReference$/ },
+  { name: "an order number with a line break inside", change: (f) => { f.orderNumber = "45000\n12345" }, code: 2, reason: /1 problem\(s\): orderNumber has a line break inside/ },
+  { name: "a buyer reference with a line break inside", change: (f) => { f.buyerReference = "04011000\n12345" }, code: 2, reason: /1 problem\(s\): buyerReference has a line break inside/ },
+  { name: "500 washers at 0.162 euros each", change: parts("500", "0.162", "81.00", "15.39", "96.39"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>0.162</ram:ChargeAmount>", "<ram:LineTotalAmount>81.00</ram:LineTotalAmount>"] },
+  { name: "the same washers with a wrong price, 0.1631, which the validator lets through with a warning", change: parts("500", "0.1631", "81.00", "15.39", "96.39"), code: 3, reason: /computed 81\.55 \/ 15\.49 \/ 97\.04 differs from printed 81\.00 \/ 15\.39 \/ 96\.39 in net, vat, gross$/ },
+  { name: "the price with twenty decimals, as a database writes it, prints as 0.162", change: parts("500", "0.16200000000000000000", "81.00", "15.39", "96.39"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>0.162</ram:ChargeAmount>"] },
+  { name: "a price in whole euros with ten zeros prints with two", change: (f) => { f.lines[0].netPrice = "95.0000000000" }, code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>95.00</ram:ChargeAmount>"] },
+  { name: "three screws at 0.035 euros, where half a cent rounds up", change: parts("3", "0.035", "0.11", "0.02", "0.13"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>0.035</ram:ChargeAmount>", "<ram:LineTotalAmount>0.11</ram:LineTotalAmount>"] },
+  { name: "a price with ten decimals, where floating point is one cent high", change: parts("8.9699", "10.0419179701", "90.07", "17.11", "107.18"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>10.0419179701</ram:ChargeAmount>", "<ram:LineTotalAmount>90.07</ram:LineTotalAmount>"] },
+  { name: "a price with eleven decimals", change: parts("500", "0.16200000001", "81.00", "15.39", "96.39"), code: 2, reason: /lines\[0\]\.netPrice must be digits with a point and at most ten decimals.*: 0\.16200000001$/ },
+  { name: "a price with a German comma", change: parts("500", "0,162", "81.00", "15.39", "96.39"), code: 2, reason: /lines\[0\]\.netPrice must be digits with a point and at most ten decimals.*: 0,162$/ },
+  { name: "a price of 1234 euros written 1.234, with a German thousands point", change: parts("1", "1.234", "1234.00", "234.46", "1468.46"), code: 3, reason: /computed 1\.23 \/ 0\.23 \/ 1\.46 differs from printed 1234\.00 / },
   { name: "an open [FILL ...] VAT id", change: (f) => { f.seller.vatId = "[FILL VAT id]" }, code: 2, reason: /still open: seller\.vatId$/ },
 ]
 

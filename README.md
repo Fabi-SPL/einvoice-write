@@ -109,8 +109,9 @@ ok   three screws at 0.035 euros, where half a cent rounds up: exit 0, file writ
 ok   a price with ten decimals, where floating point is one cent high: exit 0, file written, said: WROTE out.xml: 1 line(s), net 90.07 vat 17.11 gross 107.18 type 380
 ok   a price with eleven decimals: exit 2, file not written, said: REFUSED: lines[0].netPrice must be digits with a point and at most ten decimals, in quotes, such as "0.162": 0.16200000001
 ok   a price with a German comma: exit 2, file not written, said: REFUSED: lines[0].netPrice must be digits with a point and at most ten decimals, in quotes, such as "0.162": 0,162
+ok   a price of 1234 euros written 1.234, with a German thousands point: exit 3, file not written, said: REFUSED: computed 1.23 / 0.23 / 1.46 differs from printed 1234.00 / 234.46 / 1468.46 in net, vat, gross
 ok   an open [FILL ...] VAT id: exit 2, file not written, said: REFUSED: 1 field(s) still open: seller.vatId
-all 65 cases behaved as expected
+all 66 cases behaved as expected
 ```
 
 ## What the official validator says
@@ -142,7 +143,7 @@ The same day it accepted, without a message, invoices with prices finer than a c
 - With a `taxNumber` and no `vatId`, the invoice standard, not the law, also wants a number that tells the buyer who you are (rule BR-CO-26). Give `registerNumber`, such as HRB 12345. If you are in no register, give `supplierNumber`: the number your buyer keeps you under as a supplier. The buyer usually assigns it, so ask them.
 - `buyer`: name, address and electronic address (BT-49).
 - `lines`: name, optional description, quantity, `unitCode` (HUR for hours; leave the field out for a piece, C62; [every code with its name](https://docs.peppol.eu/poacc/billing/3.0/codelist/UNECERec20/)), `netPrice` for one unit, `vatRate`.
-- `netPrice` may have up to ten decimals, such as `"0.162"` for a washer. The invoice shows the price as you gave it, without zeros at its end, and at least two decimals. Each line total is rounded to the cent.
+- `netPrice` may have up to ten decimals, such as `"0.162"` for a washer. The invoice shows the price as you gave it, without zeros at its end, and at least two decimals. The point always starts the decimals: `"1.234"` is 1.234 euros, not 1234. Each line total is rounded to the cent.
 - `printed`: net, VAT and gross as you expect them. The script checks its own sums against these.
 - `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text. A discount for early payment can stand there in words, or as the code the standard reads: `"#SKONTO#TAGE=7#PROZENT=2.00#\n"` for 2 percent within 7 days, with a point, two decimals and the line break. Any other line must not start with `#`.
 - `notes`: optional free text lines.
@@ -178,7 +179,7 @@ Wenn Sie keine USt-IdNr. haben, tragen Sie die Steuernummer Ihres Betriebs als `
 
 Die Bestellnummer Ihres Kunden gehört in Anführungszeichen in `orderNumber` (BT-13), die Leitweg-ID oder eine andere Referenz in `buyerReference` (BT-10). `buyerReference` braucht jede XRechnung. Hat Ihr Kunde Ihnen nur eine Bestellnummer genannt, tragen Sie sie in beide Felder ein. Die [Bundesnetzagentur](https://www.bundesnetzagentur.de/DE/Allgemeines/DieBundesnetzagentur/BeschaffungAusschreibungen/e_Rechnung/start.html) und das [BSI](https://www.bsi.bund.de/DE/Service-Navi/Die-E-Rechnung-im-BSI/die-e-rechnung-im-bsi.html) verlangen beide Angaben und können eine Rechnung ohne Bestellnummer ablehnen.
 
-Der Nettopreis (`netPrice`) gilt für ein Stück oder eine Einheit und darf bis zu zehn Nachkommastellen haben, zum Beispiel `"0.162"` für eine Unterlegscheibe, mit Punkt statt Komma. Der Betrag jeder Zeile wird auf den Cent gerundet. Einen Preis je 100 oder je 1.000 Stück rechnen Sie bitte auf ein Stück um.
+Der Nettopreis (`netPrice`) gilt für ein Stück oder eine Einheit und darf bis zu zehn Nachkommastellen haben, zum Beispiel `"0.162"` für eine Unterlegscheibe, mit Punkt statt Komma. Ein Punkt trennt immer die Nachkommastellen: `"1.234"` ist etwas mehr als ein Euro, nicht 1234. Der Betrag jeder Zeile wird auf den Cent gerundet. Einen Preis je 100 oder je 1.000 Stück rechnen Sie bitte auf ein Stück um.
 
 ## An Ihre Rechnungsstellung anbinden
 

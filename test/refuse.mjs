@@ -84,6 +84,7 @@ const cases = [
   { name: "a price with ten decimals, where floating point is one cent high", change: parts("8.9699", "10.0419179701", "90.07", "17.11", "107.18"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>10.0419179701</ram:ChargeAmount>", "<ram:LineTotalAmount>90.07</ram:LineTotalAmount>"] },
   { name: "a price with eleven decimals", change: parts("500", "0.16200000001", "81.00", "15.39", "96.39"), code: 2, reason: /lines\[0\]\.netPrice must be digits with a point and at most ten decimals.*: 0\.16200000001$/ },
   { name: "a price with a German comma", change: parts("500", "0,162", "81.00", "15.39", "96.39"), code: 2, reason: /lines\[0\]\.netPrice must be digits with a point and at most ten decimals.*: 0,162$/ },
+  { name: "a price of 1234 euros written 1.234, with a German thousands point", change: parts("1", "1.234", "1234.00", "234.46", "1468.46"), code: 3, reason: /computed 1\.23 \/ 0\.23 \/ 1\.46 differs from printed 1234\.00 / },
   { name: "an open [FILL ...] VAT id", change: (f) => { f.seller.vatId = "[FILL VAT id]" }, code: 2, reason: /still open: seller\.vatId$/ },
 ]
 

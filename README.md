@@ -93,8 +93,15 @@ ok   payment terms with a second line that starts with an order number: exit 2, 
 ok   an order number with # inside a line of the payment terms: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
 ok   optional fields that hold only a space or a line break are left out: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
 ok   a payment reference that is only a space becomes the invoice number: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   an order number beside the Leitweg-ID, each in its own field: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   an order number with an ampersand: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   an order number null, as an export writes an empty cell, is left out: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   an order number that is only a space is left out: exit 0, file written, said: WROTE out.xml: 2 line(s), net 1179.90 vat 219.39 gross 1399.29 type 380
+ok   an order number and no buyer reference, which every XRechnung needs: exit 2, file not written, said: REFUSED: 1 problem(s): missing buyerReference
+ok   orderNumber written with a small n: exit 2, file not written, said: REFUSED: 1 problem(s): unknown field ordernumber (did you mean orderNumber?)
+ok   an open [FILL ...] order number: exit 2, file not written, said: REFUSED: 1 field(s) still open: orderNumber
 ok   an open [FILL ...] VAT id: exit 2, file not written, said: REFUSED: 1 field(s) still open: seller.vatId
-all 50 cases behaved as expected
+all 57 cases behaved as expected
 ```
 
 ## What the official validator says
@@ -112,13 +119,14 @@ java -jar validator-1.6.3-standalone.jar -s <config>/scenarios.xml -r <config> -
 
 The second file is there to show the validator is really reading the totals.
 
-On 22 December 2026 the same validator accepted, also without a message, an invoice with a Steuernummer and a supplier number, one with a Steuernummer and a register number, and one invoice with a line for each of the 2161 unit codes the writer takes.
+On 22 December 2026 the same validator accepted, also without a message, an invoice with a Steuernummer and a supplier number, one with a Steuernummer and a register number, and one invoice with a line for each of the 2161 unit codes the writer takes. On 27 December 2026 it accepted, again without a message, an invoice with a Leitweg-ID and an order number, each in its own field. It rejected a copy with an empty order number (PEPPOL-EN16931-R008).
 
 ## The field file
 
 - `typeCode`: 380 (an invoice). Leave it out or write 380; any other type is refused.
 - `number`, `issueDate`, `deliveryDate`, `dueDate`.
-- `buyerReference`: the order number or Leitweg-ID the buyer gave you (BT-10).
+- `buyerReference`: the Leitweg-ID or other reference the buyer gave you (BT-10). Every XRechnung needs it (rule BR-DE-15). If the buyer gave you only an order number, write it here and in `orderNumber`.
+- `orderNumber`: optional, the buyer's order number (BT-13), in quotes so no digit is lost. Some public offices want it in this field beside the Leitweg-ID and may reject an invoice without it, such as the [Bundesnetzagentur](https://www.bundesnetzagentur.de/EN/General/Bundesnetzagentur/e_Invoice/start.html) and the [BSI](https://www.bsi.bund.de/EN/Service-Navi/Die-E-Rechnung-im-BSI/die-e-rechnung-im-bsi.html).
 - `seller`: name, address, a contact person with phone and email, the electronic address (BT-34), and the VAT id as `vatId`, the Steuernummer as `taxNumber`, or both. German law asks for one of the two ([§ 14 Abs. 4 Nr. 2 UStG](https://www.gesetze-im-internet.de/ustg_1980/__14.html)). The Steuernummer is the one your tax office gave your business, not your personal Steuer-ID.
 - With a `taxNumber` and no `vatId`, the invoice standard, not the law, also wants a number that tells the buyer who you are (rule BR-CO-26). Give `registerNumber`, such as HRB 12345. If you are in no register, give `supplierNumber`: the number your buyer keeps you under as a supplier. The buyer usually assigns it, so ask them.
 - `buyer`: name, address and electronic address (BT-49).
@@ -127,7 +135,7 @@ On 22 December 2026 the same validator accepted, also without a message, an invo
 - `payment`: `iban`, optional `accountName` and `reference`, and the `terms` text. A discount for early payment can stand there in words, or as the code the standard reads: `"#SKONTO#TAGE=7#PROZENT=2.00#\n"` for 2 percent within 7 days, with a point, two decimals and the line break. Any other line must not start with `#`.
 - `notes`: optional free text lines.
 
-`tradingName`, `description` and `accountName` are left out of the file when they are empty or hold only spaces. Without a `reference`, the invoice number stands in its place.
+`orderNumber`, `tradingName`, `description` and `accountName` are left out of the file when they are empty or hold only spaces. Without a `reference`, the invoice number stands in its place.
 
 Fields whose name starts with an underscore are comments and are never printed.
 
@@ -154,6 +162,8 @@ The offer is new. Write to hello@keled.de with the system your invoices come fro
 einvoice-write schreibt eine E-Rechnung (XRechnung 3.0, Syntax CII) aus einer kleinen JSON-Datei, mit einfachem JavaScript für Node 18 oder neuer und ohne Paket. Es schreibt nichts, wenn ein Feld fehlt, leer oder falsch geschrieben ist, noch ein Wert offen ist, ein Land oder eine Einheit nicht in der offiziellen Codeliste steht, eine Zeile der Zahlungsbedingungen mit # beginnt und kein genauer Skonto-Code ist, Netto, Umsatzsteuer oder Brutto nicht zu den gedruckten Summen passen, ein Datum nicht als JJJJ-MM-TT geschrieben ist oder die IBAN-Prüfziffer nicht stimmt. Ein falscher Steuersatz, bei dem alle drei Summen gleich bleiben, fällt nicht auf. Das Prüfprogramm der KoSIT (Version 1.6.3, Konfiguration XRechnung 3.0.2) hat die Beispielrechnung am 15. Dezember 2026 ohne eine einzige Meldung angenommen und die Kopie mit einem Cent zu viel Umsatzsteuer abgelehnt.
 
 Wenn Sie keine USt-IdNr. haben, tragen Sie die Steuernummer Ihres Betriebs als `taxNumber` ein, nicht Ihre persönliche Steuer-ID. § 14 UStG verlangt nur eine von beiden, Steuernummer oder USt-IdNr. Ohne USt-IdNr. verlangt die Norm zusätzlich eine Registernummer (`registerNumber`) oder, wenn Sie in keinem Register stehen, die Lieferantennummer, unter der Ihr Kunde Sie führt (`supplierNumber`). Diese Nummer vergibt in der Regel der Kunde.
+
+Die Bestellnummer Ihres Kunden gehört in Anführungszeichen in `orderNumber` (BT-13), die Leitweg-ID oder eine andere Referenz in `buyerReference` (BT-10). `buyerReference` braucht jede XRechnung. Hat Ihr Kunde Ihnen nur eine Bestellnummer genannt, tragen Sie sie in beide Felder ein. Die [Bundesnetzagentur](https://www.bundesnetzagentur.de/DE/Allgemeines/DieBundesnetzagentur/BeschaffungAusschreibungen/e_Rechnung/start.html) und das [BSI](https://www.bsi.bund.de/DE/Service-Navi/Die-E-Rechnung-im-BSI/die-e-rechnung-im-bsi.html) verlangen beide Angaben und können eine Rechnung ohne Bestellnummer ablehnen.
 
 ## An Ihre Rechnungsstellung anbinden
 

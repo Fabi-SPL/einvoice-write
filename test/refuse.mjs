@@ -1,5 +1,5 @@
 // refuse.mjs: runs the writer on the example (must write), on broken copies (each must refuse, for its own reason)
-// and on the forms it must write: a byte order mark, a Steuernummer, a Greek VAT id, a buyer in Kosovo.
+// and on the forms it must write: a byte order mark, a Steuernummer, a Greek VAT id, a buyer in Kosovo, an order number.
 //   node test/refuse.mjs        prints one line per case and exits 1 if any case behaves otherwise
 import fs from "node:fs"
 import os from "node:os"
@@ -65,6 +65,13 @@ const cases = [
   { name: "an order number with # inside a line of the payment terms", change: (f) => { f.payment.terms = "Bitte #4711 angeben. 14 Tage netto." }, code: 0, reason: /^WROTE /, holds: ["<ram:Description>Bitte #4711 angeben. 14 Tage netto.</ram:Description>"] },
   { name: "optional fields that hold only a space or a line break are left out", change: (f) => { f.seller.tradingName = " "; f.lines[0].description = "\n"; f.payment.accountName = " " }, code: 0, reason: /^WROTE /, lacks: /<ram:(TradingBusinessName|Description|AccountName)>\s*</ },
   { name: "a payment reference that is only a space becomes the invoice number", change: (f) => { f.payment.reference = " " }, code: 0, reason: /^WROTE /, holds: [`<ram:PaymentReference>${example.number}</ram:PaymentReference>`] },
+  { name: "an order number beside the Leitweg-ID, each in its own field", change: (f) => { f.buyerReference = "04011000-12345-03"; f.orderNumber = "4500012345" }, code: 0, reason: /^WROTE /, holds: ["<ram:BuyerReference>04011000-12345-03</ram:BuyerReference>", "</ram:BuyerTradeParty>\n      <ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>4500012345</ram:IssuerAssignedID></ram:BuyerOrderReferencedDocument>\n    </ram:ApplicableHeaderTradeAgreement>"] },
+  { name: "an order number with an ampersand", change: (f) => { f.orderNumber = "A&B <1>" }, code: 0, reason: /^WROTE /, holds: ["<ram:IssuerAssignedID>A&amp;B &lt;1&gt;</ram:IssuerAssignedID>"] },
+  { name: "an order number null, as an export writes an empty cell, is left out", change: (f) => { f.orderNumber = null }, code: 0, reason: /^WROTE /, lacks: "BuyerOrderReferencedDocument" },
+  { name: "an order number that is only a space is left out", change: (f) => { f.orderNumber = " " }, code: 0, reason: /^WROTE /, lacks: "BuyerOrderReferencedDocument" },
+  { name: "an order number and no buyer reference, which every XRechnung needs", change: (f) => { f.orderNumber = f.buyerReference; delete f.buyerReference }, code: 2, reason: /1 problem\(s\): missing buyerReference$/ },
+  { name: "orderNumber written with a small n", change: (f) => { f.ordernumber = "4500012345" }, code: 2, reason: /1 problem\(s\): unknown field ordernumber \(did you mean orderNumber\?\)$/ },
+  { name: "an open [FILL ...] order number", change: (f) => { f.orderNumber = "[FILL order number]" }, code: 2, reason: /1 field\(s\) still open: orderNumber$/ },
   { name: "an open [FILL ...] VAT id", change: (f) => { f.seller.vatId = "[FILL VAT id]" }, code: 2, reason: /still open: seller\.vatId$/ },
 ]
 

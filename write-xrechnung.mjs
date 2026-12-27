@@ -29,7 +29,7 @@ catch (e) { refuse(2, `${file} is not JSON: ${e.message}`) }
 
 // 0. every field it prints is there, and every field name is one it knows
 const KNOWN = {
-  invoice: ["typeCode", "number", "issueDate", "deliveryDate", "dueDate", "buyerReference", "seller", "buyer", "notes", "lines", "printed", "payment"],
+  invoice: ["typeCode", "number", "issueDate", "deliveryDate", "dueDate", "buyerReference", "orderNumber", "seller", "buyer", "notes", "lines", "printed", "payment"],
   seller: ["name", "tradingName", "street", "postcode", "city", "country", "vatId", "taxNumber", "registerNumber", "supplierNumber", "contactName", "phone", "email", "electronicAddress"],
   buyer: ["name", "street", "postcode", "city", "country", "electronicAddress"],
   line: ["name", "description", "quantity", "unitCode", "netPrice", "vatRate"],
@@ -226,7 +226,7 @@ ${taxIds.map(([scheme, v]) => `        <ram:SpecifiedTaxRegistration><ram:ID sch
         <ram:PostalTradeAddress><ram:PostcodeCode>${x(B.postcode)}</ram:PostcodeCode><ram:LineOne>${x(B.street)}</ram:LineOne><ram:CityName>${x(B.city)}</ram:CityName><ram:CountryID>${x(B.country)}</ram:CountryID></ram:PostalTradeAddress>
         <ram:URIUniversalCommunication><ram:URIID schemeID="EM">${x(B.electronicAddress)}</ram:URIID></ram:URIUniversalCommunication>
       </ram:BuyerTradeParty>
-    </ram:ApplicableHeaderTradeAgreement>
+${blank(f.orderNumber) ? "" : `      <ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>${x(f.orderNumber)}</ram:IssuerAssignedID></ram:BuyerOrderReferencedDocument>\n`}    </ram:ApplicableHeaderTradeAgreement>
     <ram:ApplicableHeaderTradeDelivery>
       <ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">${ymd(f.deliveryDate)}</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent>
     </ram:ApplicableHeaderTradeDelivery>

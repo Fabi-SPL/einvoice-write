@@ -13,6 +13,7 @@
 //   the type is not 380 (an invoice) or a line has a VAT rate of 0,
 //   a line of the payment terms starts with # and is not a discount code in its exact form,
 //   a value still reads [FILL ...],
+//   a net price is not digits with a point and at most ten decimals,
 //   a date is not YYYY-MM-DD or names a day that does not exist,
 //   the IBAN check digits fail,
 //   the totals it computes in cents differ from the totals printed in the field file.
@@ -138,25 +139,29 @@ const open = []
 if (open.length) refuse(2, `${open.length} field(s) still open: ${open.join(", ")}`)
 if (!Array.isArray(f.lines) || !f.lines.length) refuse(2, "lines must be a list with at least one line")
 
-// 2. money in cents, quantities in ten thousandths, never floats
-const cents = (s) => { const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(s)); if (!m) refuse(2, `not an amount: ${s}`); return Number(m[1]) * 100 + Number((m[2] || "0").padEnd(2, "0")) }
-const tenK = (s, what) => { const m = /^(\d+)(?:\.(\d{1,4}))?$/.exec(String(s)); if (!m) refuse(2, `not a ${what}: ${s}`); return Number(m[1]) * 10000 + Number((m[2] || "").padEnd(4, "0")) }
-const eur = (c) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`
-const half = (n, d) => Math.floor((n + d / 2) / d) // round half up, n and d positive integers
+// 2. whole numbers of any size (BigInt), never floats: money in cents, quantities in ten thousandths, net prices in ten
+// billionths of a euro. With ten decimals a float gives a wrong cent from about 90 euros on: 8.9699 x 10.0419179701 is 90.07.
+const whole = (m, places) => BigInt(m[1] + (m[2] || "").padEnd(places, "0"))
+const cents = (s) => { const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(s)); if (!m) refuse(2, `not an amount: ${s}`); return whole(m, 2) }
+const tenK = (s, what) => { const m = /^(\d+)(?:\.(\d{1,4}))?$/.exec(String(s)); if (!m) refuse(2, `not a ${what}: ${s}`); return whole(m, 4) }
+const priceAt = (s, at) => { const m = /^(\d+)(?:\.(\d{1,10})0*)?$/.exec(String(s)); if (!m) refuse(2, `${at} must be digits with a point and at most ten decimals, in quotes, such as "0.162": ${s}`); return whole(m, 10) } // zeros after the tenth decimal change nothing
+const print = (n, places, least) => { const t = String(n).padStart(places + 1, "0"), d = t.slice(-places).replace(/0+$/, "").padEnd(least, "0"); return t.slice(0, -places) + (d && `.${d}`) }
+const eur = (c) => print(c, 2, 2)
+const half = (n, d) => (2n * n + d) / (2n * d) // round half up, n and d positive
 
 const lines = f.lines.map((l, i) => {
-  const price = cents(l.netPrice)
+  const price = priceAt(l.netPrice, `lines[${i}].netPrice`)
   const qty = tenK(l.quantity, "quantity")
   const rate = tenK(l.vatRate, "VAT rate") // 19 -> 190000
-  if (rate === 0) refuse(2, `lines[${i}].vatRate is 0: this writer writes standard rated VAT (category S) only`)
-  return { ...l, id: i + 1, price, qty, rate, net: half(price * qty, 10000) }
+  if (rate === 0n) refuse(2, `lines[${i}].vatRate is 0: this writer writes standard rated VAT (category S) only`)
+  return { ...l, id: i + 1, price, qty, rate, net: half(price * qty, 10n ** 12n) }
 })
-const groups = [...new Set(lines.map((l) => l.rate))].sort((a, b) => b - a).map((rate) => {
-  const basis = lines.filter((l) => l.rate === rate).reduce((s, l) => s + l.net, 0)
-  return { rate, basis, vat: half(basis * rate, 1000000) }
+const groups = [...new Set(lines.map((l) => l.rate))].sort((a, b) => (a < b ? 1 : -1)).map((rate) => {
+  const basis = lines.filter((l) => l.rate === rate).reduce((s, l) => s + l.net, 0n)
+  return { rate, basis, vat: half(basis * rate, 1000000n) }
 })
-const net = groups.reduce((s, g) => s + g.basis, 0)
-const vat = groups.reduce((s, g) => s + g.vat, 0)
+const net = groups.reduce((s, g) => s + g.basis, 0n)
+const vat = groups.reduce((s, g) => s + g.vat, 0n)
 const gross = net + vat
 const printed = { net: cents(f.printed.net), vat: cents(f.printed.vat), gross: cents(f.printed.gross) }
 const diff = ["net", "vat", "gross"].filter((k) => ({ net, vat, gross })[k] !== printed[k])
@@ -178,14 +183,14 @@ if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban) || BigInt(ibanNum) % 97n !== 1n
 
 // a last guard: a value about to be printed that is missing stops the run, so the word undefined never reaches a file
 const x = (s) => (s === undefined || s === null ? refuse(2, "a value the writer prints is missing; nothing written") : String(s)).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-const pct = (r) => String(r / 10000)
+const pct = (r) => print(r, 4, 0)
 const S = f.seller, B = f.buyer
 const legal = (blank(S.registerNumber) ? "" : `<ram:ID>${x(S.registerNumber)}</ram:ID>`) + (blank(S.tradingName) ? "" : `<ram:TradingBusinessName>${x(S.tradingName)}</ram:TradingBusinessName>`)
 const taxIds = [["VA", S.vatId], ["FC", S.taxNumber]].filter(([, v]) => !blank(v)) // VA is the VAT id, FC the Steuernummer
 const lineXml = (l) => `    <ram:IncludedSupplyChainTradeLineItem>
       <ram:AssociatedDocumentLineDocument><ram:LineID>${l.id}</ram:LineID></ram:AssociatedDocumentLineDocument>
       <ram:SpecifiedTradeProduct><ram:Name>${x(l.name)}</ram:Name>${blank(l.description) ? "" : `<ram:Description>${x(l.description)}</ram:Description>`}</ram:SpecifiedTradeProduct>
-      <ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${eur(l.price)}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>
+      <ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${print(l.price, 10, 2)}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>
       <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="${x(l.unitCode || "C62")}">${x(l.quantity)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
       <ram:SpecifiedLineTradeSettlement>
         <ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>${pct(l.rate)}</ram:RateApplicablePercent></ram:ApplicableTradeTax>

@@ -1,5 +1,6 @@
 // refuse.mjs: runs the writer on the example (must write), on broken copies (each must refuse, for its own reason)
-// and on the forms it must write: a byte order mark, a Steuernummer, a Greek VAT id, a buyer in Kosovo, an order number.
+// and on the forms it must write: a byte order mark, a Steuernummer, a Greek VAT id, a buyer in Kosovo, an order number,
+// a price finer than a cent.
 //   node test/refuse.mjs        prints one line per case and exits 1 if any case behaves otherwise
 import fs from "node:fs"
 import os from "node:os"
@@ -14,6 +15,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "einvoice-write-"))
 
 // a seller who has no VAT id, only the Steuernummer
 const steuernummer = (more) => (f) => { delete f.seller.vatId; Object.assign(f.seller, { taxNumber: "12/345/67890" }, more) }
+
+// one line of small parts instead of the two lines of the example, and the totals printed beside it
+const parts = (quantity, netPrice, net, vat, gross) => (f) => { f.lines = [{ name: "Unterlegscheibe M8", quantity, netPrice, vatRate: "19" }]; f.printed = { net, vat, gross } }
 
 const cases = [
   { name: "example as it is", change: () => {}, code: 0, reason: /^WROTE / },
@@ -72,6 +76,14 @@ const cases = [
   { name: "an order number and no buyer reference, which every XRechnung needs", change: (f) => { f.orderNumber = f.buyerReference; delete f.buyerReference }, code: 2, reason: /1 problem\(s\): missing buyerReference$/ },
   { name: "orderNumber written with a small n", change: (f) => { f.ordernumber = "4500012345" }, code: 2, reason: /1 problem\(s\): unknown field ordernumber \(did you mean orderNumber\?\)$/ },
   { name: "an open [FILL ...] order number", change: (f) => { f.orderNumber = "[FILL order number]" }, code: 2, reason: /1 field\(s\) still open: orderNumber$/ },
+  { name: "500 washers at 0.162 euros each", change: parts("500", "0.162", "81.00", "15.39", "96.39"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>0.162</ram:ChargeAmount>", "<ram:LineTotalAmount>81.00</ram:LineTotalAmount>"] },
+  { name: "the same washers with a wrong price, 0.1631, which the validator lets through with a warning", change: parts("500", "0.1631", "81.00", "15.39", "96.39"), code: 3, reason: /computed 81\.55 \/ 15\.49 \/ 97\.04 differs from printed 81\.00 \/ 15\.39 \/ 96\.39 in net, vat, gross$/ },
+  { name: "the price with twenty decimals, as a database writes it, prints as 0.162", change: parts("500", "0.16200000000000000000", "81.00", "15.39", "96.39"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>0.162</ram:ChargeAmount>"] },
+  { name: "a price in whole euros with ten zeros prints with two", change: (f) => { f.lines[0].netPrice = "95.0000000000" }, code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>95.00</ram:ChargeAmount>"] },
+  { name: "three screws at 0.035 euros, where half a cent rounds up", change: parts("3", "0.035", "0.11", "0.02", "0.13"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>0.035</ram:ChargeAmount>", "<ram:LineTotalAmount>0.11</ram:LineTotalAmount>"] },
+  { name: "a price with ten decimals, where floating point is one cent high", change: parts("8.9699", "10.0419179701", "90.07", "17.11", "107.18"), code: 0, reason: /^WROTE /, holds: ["<ram:ChargeAmount>10.0419179701</ram:ChargeAmount>", "<ram:LineTotalAmount>90.07</ram:LineTotalAmount>"] },
+  { name: "a price with eleven decimals", change: parts("500", "0.16200000001", "81.00", "15.39", "96.39"), code: 2, reason: /lines\[0\]\.netPrice must be digits with a point and at most ten decimals.*: 0\.16200000001$/ },
+  { name: "a price with a German comma", change: parts("500", "0,162", "81.00", "15.39", "96.39"), code: 2, reason: /lines\[0\]\.netPrice must be digits with a point and at most ten decimals.*: 0,162$/ },
   { name: "an open [FILL ...] VAT id", change: (f) => { f.seller.vatId = "[FILL VAT id]" }, code: 2, reason: /still open: seller\.vatId$/ },
 ]
 
